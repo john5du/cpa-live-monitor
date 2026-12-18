@@ -27,3 +27,13 @@
 .DS_Store
 .idea/
 .vscode/
+
+# 隔离测试、插件目录及配置备份
+/.local/
+/.playwright-cli/
+/auth/
+/auths/
+/plugins/
+/config.yml
+/config.y*ml.*
+/out/

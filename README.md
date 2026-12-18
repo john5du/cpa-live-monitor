@@ -1,24 +1,81 @@
+<div align="center">
+
 # CPA Live Monitor
 
-为 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）管理面板提供一个**实时请求日志页**。打开页面就能看到哪些请求还在执行、用了哪个模型和账号、等了多久；请求结束后，在原行查看状态、用量和可观测的重试过程。
+**在 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 管理面板中查看实时请求日志**
 
-**当前状态：项目初始化。** 已建立 Go 模块和设计文档，尚无可加载的插件或可运行的页面。下文描述的是首版目标。
+`CPA v8.1.31` · `原生 ABI v2` · `Linux amd64 / glibc` · [MIT](LICENSE)
 
-## 页面范围
+[安装与配置](#安装与配置) · [使用说明](#使用说明) · [Docker](docs/install.md#docker-compose) · [常见问题](#常见问题) · [开发与发布](docs/development.md)
 
-只做 [Claude Code Hub 的请求日志页](https://github.com/ding113/claude-code-hub/tree/7fa05d2491a71da85752384ae2403481135e479a/src/app/%5Blocale%5D/dashboard/logs) 对应的交互，不做监控大屏、排行榜、长期报表或计费。仅参考交互，独立实现。
+</div>
 
-- **列表**：进行中置顶，耗时持续更新；完成、失败、拒绝或取消后保留原记录。支持搜索、状态筛选、暂停和手动刷新。
-- **详情**：展示请求模型与实际模型、脱敏账号、首 Token 延迟、输入/输出与缓存用量，以及确实观察到的尝试。缺失值显示 `—`。
-- **边界**：只观察，不改写请求，不接管调度，不读取对话内容。近期记录存在内存中，重启后清空。可与 Keeper 共存，不消费其队列或访问其数据库。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/preview-dark.png">
+  <img alt="实时请求列表：进行中请求置顶，已结束请求显示状态、耗时和可用的用量" src="docs/images/preview-light.png">
+</picture>
 
-## 从这里开始
+[浅色](docs/images/preview-light.png) · [深色](docs/images/preview-dark.png) · [请求详情](docs/images/preview-detail.png) · [移动端](docs/images/preview-mobile.png)　截图使用合成数据，实际字段取决于宿主回调。
 
-| 文档 | 内容 |
-| --- | --- |
-| [开发约定](AGENTS.md) | 后续会话的工作边界、目录和检查命令 |
-| [页面与验收](docs/requirements.md) | 表格、详情、刷新行为与验收场景 |
-| [插件设计](docs/design.md) | CPA 回调、事件关联、管理接口与安全边界 |
-| [开发交接](docs/handoff.md) | 上游源码入口、待验证问题和第一轮任务 |
+## 功能概览
 
-目标宿主为 CPA `v8.1.31`，首个发布目标为 `linux/amd64` 的 `live-monitor.so`。本地领域层只需 Go 1.26.10+。初始仓库可运行 `go test ./...` 和 `go vet ./...` 检查包结构，尚无行为测试。
+- **跟踪单次请求**：进行中置顶并实时计时。请求成功、失败或取消后，原行更新；流式输出不会逐块新增记录。
+- **排查模型与账号选择**：点击行查看请求模型、可观测的选中模型、脱敏账号和尝试时间线。只显示能可靠关联的首 Token 延迟（TTFT）与用量。
+- **只读观察**：不改写请求或响应，不接管调度，不记录对话正文。页面随动态库加载，不新增 HTTP 端口，不依赖 Keeper 或外部数据库。
+
+交互参考 [Claude Code Hub 的请求日志页](https://github.com/ding113/claude-code-hub/tree/7fa05d2491a71da85752384ae2403481135e479a/src/app/%5Blocale%5D/dashboard/logs)，独立实现。仅用于实时排查，不做统计大屏、计费或长期审计。
+
+## 安装与配置
+
+目标是 **CPA v8.1.31、Linux x86-64、glibc**。仓库名为 `cpa-live-monitor`，插件 ID、动态库基础名和配置键均为 **`live-monitor`**。
+
+1. [从源码构建](#本地构建)，或在有正式版本时从 [Releases](https://github.com/john5du/cpa-live-monitor/releases) 获取对应 ZIP 和 `checksums.txt`。先[校验 SHA-256](docs/install.md#1-获取并校验)。`registry.json` 是插件清单，不代表已上架插件商店。
+2. 将 `live-monitor.so` 放到 CPA 已配置的插件目录根部，例如 `plugins/live-monitor.so`。升级时不要覆盖已加载的动态库。
+3. 将以下内容**合并**到 CPA 配置，保留原有目录和其他插件。按原方式启动或在维护窗口重启 CPA。
+
+```yaml
+plugins:
+  enabled: true
+  dir: ./plugins
+  configs:
+    live-monitor:
+      enabled: true
+```
+
+容器部署、升级和回退见[完整安装说明](docs/install.md)。插件在 CPA 进程内运行，只加载可信来源的文件。
+
+## 使用说明
+
+打开管理面板的 **实时请求**，或访问 CPA 同源路径 `/v0/resource/plugins/live-monitor/open`。通过 HTTPS 或本机回环地址打开，输入 **CPA 管理密钥**，不是模型 API Key。密钥只保存在当前页面内存中，点击锁定可清空页面。
+
+默认每秒刷新一次。可按状态筛选，按模型、供应商或脱敏账号搜索。暂停只停止页面刷新，不会暂停模型请求或后台观测。搜索词会进入管理请求的 URL，请勿输入密钥、邮箱或原始报文。
+
+## 常见问题
+
+**为什么 Token、TTFT 或供应商显示 `—`？**
+
+在本地验证的默认调度路径上，CPA 没有给出能唯一匹配用量的选择 ID。插件不会按时间、模型或账号猜配。`—` 表示缺少可靠数据，不等于 `0`。详见[回调实测](docs/verification.md#回调实测与支持边界)。
+
+**能打开页面，为什么看不到日志？**
+
+公开路由只返回静态页面，列表和详情需要单独通过管理鉴权。认证成功后仍为空时，检查是否有新请求进入 CPA 模型执行链；在此前被拒绝的请求不保证可见。
+
+**能找回重启前的记录吗？**
+
+不能。插件在内存中保留最多 2,000 条已结束记录。插件实例销毁后记录清空，账号短标识也会变化。
+
+## 本地构建
+
+原生 Linux amd64 需要 Go 1.26.10+、CGO、C 编译器、Make 和 `shasum`。打包另需 Bash、`zip` 和 `unzip`。
+
+```sh
+make check         # 格式、依赖、静态检查、测试和竞态检测
+make linux-amd64   # dist/live-monitor.so 和对应的 SHA-256
+make package       # 发布用 ZIP、ZIP.sha256 和 checksums.txt
+```
+
+[开发与发布](docs/development.md) · [安装与回退](docs/install.md) · [本地验证](docs/verification.md) · [页面验收](docs/requirements.md) · [插件设计](docs/design.md) · [源码导航](docs/handoff.md) · [开发约定](AGENTS.md)
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。发布包中的 `licenses/` 目录包含 Go 工具链和所链接依赖的许可文件。

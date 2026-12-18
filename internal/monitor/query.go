@@ -1,0 +1,151 @@
+package monitor
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
+
+type Query struct {
+	Search, Status string
+	Offset, Limit  int
+}
+
+type Page struct {
+	ServerTime int64  `json:"server_time_ms"`
+	Active     int    `json:"active_count"`
+	Total      int    `json:"total"`
+	Dropped    uint64 `json:"dropped"`
+	Items      []Row  `json:"items"`
+}
+
+type Row struct {
+	ID         string `json:"id"`
+	Start      int64  `json:"started_ms"`
+	End        *int64 `json:"completed_ms"`
+	Duration   *int64 `json:"duration_ms"`
+	Requested  string `json:"requested_model"`
+	Model      string `json:"model"`
+	Protocol   string `json:"protocol"`
+	Effort     string `json:"effort"`
+	Stream     bool   `json:"stream"`
+	Provider   string `json:"provider"`
+	Account    string `json:"account"`
+	Status     string `json:"status"`
+	Code       *int64 `json:"code"`
+	Incomplete bool   `json:"incomplete"`
+	*Metrics   `json:"metrics"`
+}
+
+type Detail struct {
+	Row
+	Attempts []Attempt `json:"attempts"`
+}
+
+func (e *entry) snapshot() Row {
+	r := Row{ID: e.id, Start: e.start.UnixMilli(), Requested: e.requested, Protocol: e.protocol,
+		Stream: e.stream, Status: e.status, Incomplete: e.incomplete, Effort: e.effort}
+	// 这些指针发布后不可变；只深拷贝命中分页的记录，避免在锁内为整张表分配。
+	r.Code, r.End, r.Duration = e.code, e.end, e.duration
+	if n := len(e.attempts); n > 0 && !e.truncated {
+		a := e.attempts[n-1]
+		r.Account = a.Account
+		r.Model = a.Model
+		if a.Usage != nil && !(a.Usage.Failed && e.status == "succeeded") {
+			r.Model = cmp.Or(a.Served, a.Model)
+			r.Provider = a.Provider
+			r.Metrics = a.Usage
+		}
+	}
+	return r
+}
+
+func (r *Row) detach() {
+	r.Code = copyNum(r.Code)
+	r.End = copyNum(r.End)
+	r.Duration = copyNum(r.Duration)
+	r.Metrics = r.Metrics.clone()
+}
+
+func copyNum(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	return ptr(*p)
+}
+
+func (m *Metrics) clone() *Metrics {
+	if m == nil {
+		return nil
+	}
+	c := *m
+	c.Input = copyNum(m.Input)
+	c.Output = copyNum(m.Output)
+	c.Read = copyNum(m.Read)
+	c.Write = copyNum(m.Write)
+	c.Reasoning = copyNum(m.Reasoning)
+	c.TTFT = copyNum(m.TTFT)
+	c.Latency = copyNum(m.Latency)
+	return &c
+}
+
+func (s *Store) Detail(id string) (Detail, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expire(s.now())
+	e := s.rows[id]
+	if e == nil {
+		return Detail{}, false
+	}
+	d := Detail{Row: e.snapshot(), Attempts: append([]Attempt{}, e.attempts...)}
+	d.Row.detach()
+	for i := range d.Attempts {
+		a := &d.Attempts[i]
+		a.Usage = a.Usage.clone()
+		a.Reported = copyNum(a.Reported)
+		a.selection = ""
+		a.usageID = ""
+		a.usageTrace = ""
+	}
+	return d, true
+}
+
+func (s *Store) List(q Query) Page {
+	s.mu.Lock()
+	now := s.now()
+	s.expire(now)
+	p := Page{ServerTime: now.UnixMilli(), Active: s.active.Len(), Dropped: s.dropped}
+	rows := make([]Row, 0, len(s.rows))
+	for _, e := range s.rows {
+		if q.Status == "" || q.Status == "all" || q.Status == e.status {
+			rows = append(rows, e.snapshot())
+		}
+	}
+	s.mu.Unlock()
+	if term := strings.ToLower(strings.TrimSpace(q.Search)); term != "" {
+		rows = slices.DeleteFunc(rows, func(r Row) bool {
+			return !strings.Contains(strings.ToLower(strings.Join([]string{r.Requested, r.Model, r.Provider, r.Account}, " ")), term)
+		})
+	}
+	slices.SortFunc(rows, func(a, b Row) int {
+		if (a.Status == "active") != (b.Status == "active") {
+			if a.Status == "active" {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(b.Start, a.Start), cmp.Compare(a.ID, b.ID))
+	})
+	p.Total = len(rows)
+	start := min(max(0, q.Offset), p.Total)
+	if q.Limit <= 0 {
+		q.Limit = 50
+	}
+	end := min(start+min(100, q.Limit), p.Total)
+	p.Items = make([]Row, end-start)
+	copy(p.Items, rows[start:end])
+	for i := range p.Items {
+		p.Items[i].detach()
+	}
+	return p
+}

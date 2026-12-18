@@ -1,0 +1,334 @@
+//go:build integration
+
+// 仅在显式指定本地 CPA 可执行文件和测试动态库时运行。所有写操作都限于临时实例。
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/john5du/cpa-live-monitor/internal/monitor"
+)
+
+const (
+	resource   = "/v0/resource/plugins/live-monitor/"
+	management = "/v0/management/plugins/live-monitor/"
+	chat       = "/v1/chat/completions"
+	payload    = `{"model":"demo","messages":[{"role":"user","content":"synthetic"}]}`
+	reply      = `{"id":"chatcmpl-fixture","object":"chat.completion","created":1700000000,"model":"test-upstream","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"fixture"}}],"usage":{"prompt_tokens":21,"completion_tokens":4,"total_tokens":25}}`
+)
+
+type lab struct {
+	url, admin, client string
+	http               *http.Client
+}
+
+func (l lab) send(ctx context.Context, method, path, key, body string) (int, []byte) {
+	req, err := http.NewRequestWithContext(ctx, method, l.url+path, strings.NewReader(body))
+	if err != nil {
+		panic(err)
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := l.http.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, b
+}
+
+func (l lab) get(path, key string) (int, []byte) {
+	return l.send(context.Background(), "GET", path, key, "")
+}
+
+func eventually(t *testing.T, check func() bool) {
+	t.Helper()
+	until := time.Now().Add(60 * time.Second)
+	for time.Now().Before(until) {
+		if check() {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	t.Fatal("等待本地 CPA 超时")
+}
+
+func (l lab) page(t *testing.T, total, active int) monitor.Page {
+	t.Helper()
+	var p monitor.Page
+	eventually(t, func() bool {
+		status, b := l.get(management+"requests", l.admin)
+		return status == 200 && json.Unmarshal(b, &p) == nil && p.Total == total && p.Active == active
+	})
+	return p
+}
+
+func start(t *testing.T, upstream string) lab {
+	dir := t.TempDir()
+	host := os.Getenv("CPA_BIN")
+	plugin := os.Getenv("CPA_PLUGIN")
+	if !filepath.IsAbs(host) || !filepath.IsAbs(plugin) {
+		t.Fatal("请指定 CPA_BIN 和 CPA_PLUGIN 绝对路径")
+	}
+	lib, err := os.ReadFile(plugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Mkdir(filepath.Join(dir, "plugins"), 0700))
+	must(os.Mkdir(filepath.Join(dir, "auth"), 0700))
+	must(os.WriteFile(filepath.Join(dir, "plugins", "live-monitor"+filepath.Ext(plugin)), lib, 0600))
+	sock, err := net.Listen("tcp", "127.0.0.1:0")
+	must(err)
+	port := sock.Addr().(*net.TCPAddr).Port
+	must(sock.Close())
+	l := lab{
+		url: fmt.Sprintf("http://127.0.0.1:%d", port), admin: rand.Text(), client: rand.Text(),
+		http: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+	cfg := fmt.Sprintf(`config-version: 8
+server: {host: 127.0.0.1, port: %d}
+management: {secret-key: "%s", disable-control-panel: true}
+access: {api-keys: ["%s"]}
+oauth: {auth-dir: ./auth}
+api-keys:
+  openai-compatibility:
+    - name: mock
+      base-url: %s/v1
+      keys: [{api-key: synthetic-a}, {api-key: synthetic-b}]
+      models: [{name: test-upstream, alias: demo}]
+observability:
+  usage: {usage-statistics-enabled: true}
+plugins:
+  enabled: true
+  dir: ./plugins
+  configs:
+    live-monitor: {enabled: true}
+`, port, l.admin, l.client, upstream)
+	must(os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0600))
+	cmd := exec.Command(host, "-config", "./config.yaml", "-local-model")
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + dir, "HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1"}
+	var log bytes.Buffer
+	cmd.Stdout = &log
+	cmd.Stderr = &log
+	must(cmd.Start())
+	t.Cleanup(func() {
+		l.http.CloseIdleConnections()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		for _, bad := range []string{l.admin, l.client, "synthetic-a", "synthetic-b"} {
+			if strings.Contains(log.String(), bad) {
+				t.Error("日志出现合成密钥")
+			}
+		}
+	})
+	eventually(t, func() bool {
+		code, b := l.get(resource+"open", "")
+		return code == 200 && bytes.Contains(b, []byte("CPA Live Monitor"))
+	})
+	return l
+}
+
+func TestCPA(t *testing.T) {
+	var retry atomic.Int32
+	var large atomic.Int32
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if bytes.Contains(b, []byte("hang")) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
+		if bytes.Contains(b, []byte("invalid-fixture")) {
+			http.Error(w, `{"error":{"message":"fixture-failure"}}`, http.StatusBadRequest)
+			return
+		}
+		if bytes.Contains(b, []byte("retry")) && retry.Add(1) == 1 {
+			http.Error(w, `{"error":{"message":"temporary"}}`, 503)
+			return
+		}
+		if len(b) >= 1<<20 && bytes.Contains(b, []byte(strings.Repeat("z", 1<<20))) {
+			large.Add(1)
+		}
+		var data struct{ Stream bool }
+		_ = json.Unmarshal(b, &data)
+		if data.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			chunk := strings.ReplaceAll(strings.Replace(reply, `"message":`, `"delta":`, 1), `"chat.completion"`, `"chat.completion.chunk"`)
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, reply)
+	}))
+	defer mock.Close()
+	l := start(t, mock.URL)
+	for _, suffix := range []string{"requests", "detail"} {
+		if code, _ := l.get(management+suffix, ""); code != 401 {
+			t.Fatal("匿名访问", code)
+		}
+		if code, _ := l.get(resource+suffix, ""); code != 404 {
+			t.Fatal("公开路由冲突", code)
+		}
+	}
+	l.page(t, 0, 0)
+	t.Log("已验证匿名隔离、静态页及管理鉴权")
+	run := func(ctx context.Context, word string) <-chan int {
+		ch := make(chan int, 1)
+		go func() {
+			code, _ := l.send(ctx, "POST", chat, l.client, strings.Replace(payload, "synthetic", word, 1))
+			ch <- code
+		}()
+		return ch
+	}
+	slow := run(context.Background(), "hang")
+	p := l.page(t, 1, 1)
+	id := p.Items[0].ID
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	other := run(ctx, "hang")
+	l.page(t, 2, 2)
+	cancel()
+	<-other
+	if <-slow != 200 {
+		t.Fatal("慢请求失败")
+	}
+	p = l.page(t, 2, 0)
+	for _, r := range p.Items {
+		if r.ID == id {
+			if r.Status != "succeeded" || r.Duration == nil || *r.Duration < 4900 || r.Account == "" || r.Model != "test-upstream" {
+				t.Fatal("慢请求终态错误")
+			}
+		} else if r.Status != "canceled" || r.Code != nil {
+			t.Fatal("取消终态错误")
+		}
+	}
+	t.Log("已验证并发、5 秒挂起、同行结束及取消")
+	stream := func() {
+		code, b := l.send(context.Background(), "POST", "/v1/responses", l.client, `{"model":"demo","stream":true,"input":"hello"}`)
+		if code != 200 || !bytes.Contains(b, []byte("response.completed")) || !bytes.Contains(b, []byte("fixture")) {
+			t.Fatal("Responses SSE 不完整", code)
+		}
+	}
+	stream()
+	p = l.page(t, 3, 0)
+	if !p.Items[0].Stream {
+		t.Fatal("流式标记缺失")
+	}
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(l.url, "http")+"/v1/responses", http.Header{"Authorization": {"Bearer " + l.client}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for range 2 {
+		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"demo","input":[{"role":"user","content":"hello"}]}`)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			var ev struct {
+				Type string `json:"type"`
+			}
+			if err := conn.ReadJSON(&ev); err != nil {
+				t.Fatal(err)
+			}
+			if ev.Type == "response.completed" {
+				break
+			}
+		}
+	}
+	_ = conn.Close()
+	l.page(t, 5, 0)
+	t.Log("已验证 Responses SSE、同一 WebSocket 两轮执行")
+	if <-run(context.Background(), "retry") != 200 || retry.Load() != 2 {
+		t.Fatal("重试失败")
+	}
+	p = l.page(t, 6, 0)
+	_, b := l.get(management+"detail?id="+p.Items[0].ID, l.admin)
+	var d monitor.Detail
+	if json.Unmarshal(b, &d) != nil || len(d.Attempts) != 2 || d.Status != "succeeded" {
+		t.Fatal("重试选择与终态不符", len(d.Attempts))
+	}
+	t.Log("已验证一次失败后切换账号成功")
+	if code := <-run(context.Background(), "invalid-fixture"); code != 400 {
+		t.Fatal("上游错误状态变化", code)
+	}
+	p = l.page(t, 7, 0)
+	if p.Items[0].Status != "failed" || p.Items[0].Code == nil || *p.Items[0].Code != 400 {
+		t.Fatal("失败终态错误")
+	}
+	_, b = l.get(management+"detail?id="+p.Items[0].ID, l.admin)
+	if bytes.Contains(b, []byte("fixture-failure")) {
+		t.Fatal("错误正文泄露")
+	}
+	t.Log("已验证上游失败及错误正文隔离")
+	big := strings.Replace(payload, "synthetic", strings.Repeat("z", 1<<20), 1)
+	code, before := l.send(context.Background(), "POST", chat, l.client, big)
+	if code != 200 {
+		t.Fatal(code)
+	}
+	l.page(t, 8, 0)
+	for _, enabled := range []bool{false, true, false} {
+		code, _ := l.send(context.Background(), "PATCH", management+"enabled", l.admin, fmt.Sprintf(`{"enabled":%t}`, enabled))
+		if code != 200 {
+			t.Fatal("切换临时插件失败", code)
+		}
+		eventually(t, func() bool {
+			status, _ := l.get(resource+"open", "")
+			return enabled && status == 200 || !enabled && status == 404
+		})
+		if enabled {
+			code, _ := l.get(management+"requests", l.admin)
+			if code != 200 {
+				t.Fatal("重新启用失败")
+			}
+			continue
+		}
+		code, after := l.send(context.Background(), "POST", chat, l.client, big)
+		if code != 200 || !bytes.Equal(before, after) {
+			t.Fatal("关闭插件前后响应变化")
+		}
+		stream()
+	}
+	if large.Load() != 3 {
+		t.Fatal("大正文未透传")
+	}
+	t.Log("已验证禁用、重新启用、再次禁用和 1 MiB 正文透传")
+	// 只删除临时目录中的测试副本，不接收外部管理地址或密钥。
+	code, _ = l.send(context.Background(), "DELETE", strings.TrimSuffix(management, "/"), l.admin, "")
+	if code != 200 {
+		t.Fatal("卸载临时插件失败", code)
+	}
+	eventually(t, func() bool { code, _ := l.get(management+"requests", l.admin); return code == 404 })
+	t.Log("已验证临时实例卸载")
+}

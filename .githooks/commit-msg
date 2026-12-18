@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+subject=$(head -n 1 "$1")
+case "$subject" in
+  'Merge '*|'Revert '*|'fixup! '*|'squash! '*) exit 0 ;;
+esac
+if ! printf '%s\n' "$subject" | perl -CS -ne 'exit !(/^[a-z]+: \S/ && /\p{Han}/)'; then
+  echo '提交标题请用 type: 中文描述，例如 docs: 补充安装说明' >&2
+  exit 1
+fi

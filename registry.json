@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "live-monitor",
+      "name": "CPA Live Monitor",
+      "description": "在 CPA 管理面板查看进行中和最近结束的模型请求、耗时、状态及可关联的用量。",
+      "author": "john5du",
+      "repository": "https://github.com/john5du/cpa-live-monitor",
+      "homepage": "https://github.com/john5du/cpa-live-monitor",
+      "license": "MIT",
+      "tags": ["cliproxyapi", "monitoring", "request-log"],
+      "install": {
+        "type": "github-release"
+      }
+    }
+  ]
+}
