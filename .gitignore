@@ -1,0 +1,29 @@
+# 本地配置和私有数据
+.env
+.env.*
+!.env.example
+/config.yaml
+/auth-dir/
+/logs/
+*.log
+*.db
+*.db-*
+*.har
+*.pem
+*.key
+
+# Go 工作区、测试和动态库产物
+/go.work
+/go.work.sum
+/bin/
+/dist/
+/coverage.out
+*.test
+*.so
+*.dylib
+*.dll
+
+# 本机工具
+.DS_Store
+.idea/
+.vscode/
