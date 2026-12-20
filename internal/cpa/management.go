@@ -31,6 +31,7 @@ func routes() registrationRoutes {
 			{Method: "POST", Path: api + "watch"},
 			{Method: "PUT", Path: api + "watch"},
 			{Method: "DELETE", Path: api + "watch"},
+			{Method: "POST", Path: api + "prices"},
 			{Method: "GET", Path: api + "requests"},
 			{Method: "GET", Path: api + "detail"},
 		},
@@ -71,11 +72,20 @@ func watch(w *monitor.Watchers, method string, q url.Values) int {
 	return http.StatusNoContent
 }
 
-func serve(w *monitor.Watchers, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
+func serve(w *monitor.Watchers, prices *pricing, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
 	h := http.Header{"Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
 	res := pluginapi.ManagementResponse{StatusCode: 404, Headers: h}
 	if path == api+"watch" {
 		res.StatusCode = watch(w, method, q)
+		return res
+	}
+	if method == "POST" && path == api+"prices" {
+		count, status := prices.refresh()
+		res.StatusCode = status
+		if status == http.StatusOK {
+			h.Set("Content-Type", "application/json; charset=utf-8")
+			res.Body, _ = json.Marshal(map[string]int{"models": count})
+		}
 		return res
 	}
 	if method != "GET" {

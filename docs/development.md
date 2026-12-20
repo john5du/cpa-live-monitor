@@ -10,13 +10,14 @@
 - [按需监听](../internal/monitor/watch.go)：每个页面用独立随机 ID 加入，最多同时保留 256 个页面。列表轮询续期，暂停或隐藏时每 15 秒发心跳，90 秒未续期视为离开。最后一个页面退出或过期时释放整份记录，包括待关联用量和去重索引。无人观看时回调跳过帧解析。
 - [请求状态](../internal/monitor/store.go)：仅用开始回调建行，按生命周期 `RequestID` 合并账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
-- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests` 和 `detail` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
+- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
 
 ## 缓存与费用口径
 
 - [CPA 适配](../internal/cpa/pricing.go)优先按执行器、其次按供应商确定计数口径。只在插件注册或重新配置时解析 `prices`，按实例原子替换只读价表。请求路径不读取配置文件，不请求价格服务。
-- [用量估算](../internal/monitor/pricing.go)随每次成功关联的用量生成。`metrics.cache_rate` 是 0 到 1 的比例；`metrics.cost_usd` 包含四项费用和 `total`，自定义价格标记 `custom: true`。无法计算时相应字段为 `null`。归一化后普通输入不含缓存读写，Gemini 的独立推理量计入输出，OpenAI 和 Claude 的输出不重复加推理。Claude 内置价区分 5 分钟和 1 小时写入。
+- [手动更新](../internal/pricefeed/catalog.go)只由管理接口 `POST prices` 触发，固定下载 [Models.dev 公开目录](https://models.dev/api.json)，不跟随重定向，超时 15 秒，解压后上限 16 MiB。仅选取 GPT、Claude、Gemini、DeepSeek、Grok、Kimi、Qwen 原厂目录中可用的文本报价和上下文分档。成功后原子替换内存价表并返回模型数 `models`；并发更新返回 409，下载或解析失败返回 502，均不覆盖原价表。
+- [用量估算](../internal/monitor/pricing.go)随每次成功关联的用量生成，使用收到用量时的单价。`metrics.cache_rate` 是 0 到 1 的比例；`metrics.cost_usd` 包含四项费用和 `total`，自定义价格标记 `custom: true`，下载的价格标记 `cloud: true`，否则为内置价。无法计算时相应字段为 `null`。归一化后普通输入不含缓存读写，Gemini 的独立推理量计入输出，OpenAI 和 Claude 的输出不重复加推理。Claude 非自定义价区分 5 分钟和 1 小时写入。
 - 内置标准文本价格快照核对日期：2026-12-20。来源：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[模型目录](https://developers.openai.com/api/docs/models/)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing)。更新价表时核对模型快照、上下文分档和限时价格，并同步测试与日期。插件不会自动跟踪后续调价。
 
 ## 本地检查
@@ -48,7 +49,7 @@ git diff --cached --check
 每个脚本分别用全新的 Playwright CLI 会话，在 `127.0.0.1` 上打开隔离实例的 `/v0/resource/plugins/live-monitor/open` 后运行。脚本会拦截管理请求并返回合成数据，不要使用已登录的浏览器会话。
 
 ```sh
-playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互
+playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互、手动更新价格
 playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板嵌入、重新进入、跨页锁定
 ```
 

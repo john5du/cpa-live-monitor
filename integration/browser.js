@@ -26,7 +26,7 @@ async page => {
   };
   const usage = {
     input:0, output:200, cache_read:9000, cache_write:1000, reasoning:90, cache_rate:0.9,
-    cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945}
+    cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945, cloud:true}
   };
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
     id:String(i), status, requested_model:'demo', model:i ? 'demo' : 'claude-sonnet-4-6', stream:true,
@@ -35,20 +35,28 @@ async page => {
       usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
     metrics:i ? {input:0, auth_type:'api_key'} : usage
   }));
-  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0;
+  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0;
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
     const url = new URL(route.request().url());
     const viewer = url.searchParams.get('viewer');
     const watch = url.pathname.endsWith('/watch');
-    if (!watch) requests++;
+    const prices = url.pathname.endsWith('/prices');
+    if (prices) updates++;
+    else if (!watch) requests++;
     if (url.href.includes(auth) || decodeURIComponent(url.href).includes(email)) leaked = true;
     if (mode === 'network') return route.abort();
     if (mode === 'denied' || route.request().headers().authorization !== 'Bearer ' + auth) {
       return route.fulfill({status:401,body:'{}'});
     }
     if (mode === 'forbidden') return route.fulfill({status:403,body:'{}'});
+    if (prices) {
+      if (route.request().method() !== 'POST' || url.search || route.request().postData()) return route.fulfill({status:400});
+      if (mode === 'offline') return route.fulfill({status:502});
+      await wait(350);
+      return route.fulfill({json:{models:42}});
+    }
     if (url.pathname.endsWith('/detail')) return route.fulfill({json:rows[0]});
     if (!/^[0-9a-f]{32}$/.test(viewer)) return route.fulfill({status:400});
     if (watch) {
@@ -97,6 +105,16 @@ async page => {
     check(beats === 1 && requests === initial, '暂停时应只发心跳');
     await el('#reload').click(); await wait(300);
     check(requests === initial+1, '暂停时手动刷新异常');
+    check(updates === 0, '登录、心跳或列表刷新不应更新价表');
+    await el('#update-prices').click();
+    check(await el('#update-prices').isDisabled(), '下载期间未禁用更新按钮');
+    await el('#price-status').filter({hasText:'42 个模型'}).waitFor({timeout:3000});
+    mode = 'offline';
+    await el('#update-prices').click();
+    await el('#price-status').filter({hasText:'仍使用原价表'}).waitFor({timeout:3000});
+    check(updates === 2 && requests === initial+1 && await el('#update-prices').isEnabled() &&
+      await el('#toggle').getAttribute('aria-pressed') === 'true', '手动更新不应影响暂停或轮询');
+    mode = '';
     await el('#toggle').click(); await wait(300);
     check(requests === initial+2, '恢复后未立即刷新');
     check(lookups === 1, '普通轮询不应重复读取账号目录');
@@ -127,6 +145,7 @@ async page => {
     check([email, last, '主力 01', 'OAuth', '正常', '当前优先级'].every(v => route.includes(v)), '详情账号信息缺失');
     check(await el('.metrics-grid [data-hit]').textContent() === '90.0%' &&
       await el('.cost-head span').textContent() === '$0.00945' &&
+      (await el('#detail').innerText()).includes('Models.dev') &&
       (await el('.cost-list dd').allTextContents()).join() === '$0.0000,$0.0027,$0.00375,$0.0030', '详情费用拆分有误');
     const timeline = await el('#detail ol').textContent();
     check(timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
@@ -182,6 +201,11 @@ async page => {
     await remember();
     await el('#storage-warning').waitFor({timeout:3000});
     check(!await saved() && await el('#log').isVisible(), '存储受限时未降级为当前页面连接');
+    await el('#toggle').click();
+    mode = 'forbidden';
+    await el('#update-prices').click();
+    await el('#key').waitFor({timeout:3000});
+    check(updates === 3 && !await el('#log').isVisible(), '价表请求鉴权失效后未锁定');
     check(!leaked, '自动连接 URL 含凭据');
     return '通过';
   } finally {

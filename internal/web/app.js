@@ -433,7 +433,7 @@
       addRow(costs, '缓存读取', money(cost.cache_read), true);
       addRow(costs, '缓存写入', money(cost.cache_write), true);
       addRow(costs, '输出', money(cost.output), true);
-      const source = cost.custom ? '自定义单价' : '标准 API 单价';
+      const source = cost.custom ? '自定义单价' : cost.cloud ? ' Models.dev 单价' : '内置标准 API 单价';
       const scope = d.attempts?.length > 1 ? '仅计最后一次尝试。' : '';
       costSec.append(costs, node('p', `${scope}按${source}估算文本 Token 费用（美元），非实际扣费。`, 'timeline-foot'));
     } else if (m) {
@@ -504,6 +504,52 @@
     api('watch', {viewer}, {method:'DELETE', keepalive:true}).catch(() => {});
     viewer = '';
   }
+
+  // 价表更新与列表轮询、暂停和筛选独立，只有锁定或离开页面才清理。
+  const priceButton = $('#update-prices'), priceStatus = $('#price-status');
+  let priceController, priceTimer;
+  function priceBusy(busy) {
+    priceButton.disabled = busy;
+    icon(priceButton, busy ? 'refresh' : 'price-tag');
+    priceButton.querySelector('span').textContent = busy ? '更新中…' : '更新价格';
+  }
+  function priceMessage(message, success = false) {
+    clearTimeout(priceTimer);
+    priceStatus.textContent = message;
+    priceStatus.hidden = !message;
+    priceStatus.classList.toggle('success', success);
+    if (message) priceTimer = setTimeout(() => priceMessage(''), 6000);
+  }
+  priceButton.onclick = async () => {
+    if (!key || !snapshot || priceController) return;
+    const current = new AbortController();
+    priceController = current;
+    priceMessage('');
+    priceBusy(true);
+    const timeout = setTimeout(() => current.abort(), 20000);
+    try {
+      const {models} = await api('prices', {}, {method:'POST', signal:current.signal});
+      if (priceController !== current) return;
+      if (!Number.isSafeInteger(models) || models <= 0) throw new Error('无效价表');
+      priceMessage(`已从 Models.dev 更新 ${number(models)} 个模型的价格，仅用于后续用量。`, true);
+    } catch (error) {
+      if (priceController !== current) return;
+      if (error === 401 || error === 403) {
+        viewer = '';
+        lock('认证失败或已失效，请重新输入管理密钥。');
+      } else if (error === 409) {
+        priceMessage('其他页面正在更新价格，请稍后再试。');
+      } else {
+        priceMessage(error === 502 ? '更新失败，仍使用原价表。请检查 CPA 能否访问 Models.dev。' : '未能确认更新结果，请稍后重试。');
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (priceController === current) {
+        priceController = null;
+        priceBusy(false);
+      }
+    }
+  };
 
   const heartbeatInterval = 15000;
 
@@ -628,6 +674,10 @@
   // 离开页面时退订并清空页面。主动锁定或鉴权失败才删除本插件保存的同一把密钥。
   function clearPage(message = '') {
     invalidate();
+    priceController?.abort();
+    priceController = null;
+    priceBusy(false);
+    priceMessage('');
     leave();
     key = selected = '';
     remembered = false;

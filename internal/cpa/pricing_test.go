@@ -1,6 +1,7 @@
 package cpa
 
 import (
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -18,7 +19,23 @@ type priceConfig struct {
 func TestUsagePricing(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	w := watching(t, func() time.Time { return now })
-	h := Handler(w)
+	updates := 0
+	h := handler(w, func() (monitor.Catalog, error) {
+		updates++
+		if updates > 1 {
+			return nil, errors.New("synthetic error body")
+		}
+		return monitor.Catalog{"claude-sonnet-4-6": {{Input: 9, Output: 15}}}, nil
+	})
+	call := func(method, path string, status int) string {
+		t.Helper()
+		var res pluginapi.ManagementResponse
+		invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: method, Path: path}, &res)
+		if res.StatusCode != status || res.Headers.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s: got %d, want %d", method, path, res.StatusCode, status)
+		}
+		return string(res.Body)
+	}
 	invoke(t, h, pluginabi.MethodPluginRegister, priceConfig{[]byte(`prices:
   claude-sonnet-4-6: {input: 2, cache_read: 1, cache_write: 3, output: 5}
 `)}, nil)
@@ -56,6 +73,66 @@ func TestUsagePricing(t *testing.T) {
 	m = record("ambiguous", pluginapi.UsageDetail{InputTokens: 10, CachedTokens: 5})
 	if m.Read != nil || m.CacheRate != nil || m.Cost != nil {
 		t.Fatal("不能把缓存聚合量当作读取量")
+	}
+	call("GET", api+"requests", 200)
+	call("GET", api+"prices", 404)
+	call("POST", resource+"prices", 404)
+	if updates != 0 {
+		t.Fatal("未手动更新就下载了价格")
+	}
+	if call("POST", api+"prices", 200) != `{"models":1}` || updates != 1 {
+		t.Fatal("手动更新未返回可用模型数")
+	}
+	d = pluginapi.UsageDetail{InputTokens: 1000}
+	if c := record("cloud", d).Cost; c == nil || !c.Cloud || c.Custom || c.Total != .009 {
+		t.Fatal("云端价格未覆盖内置价格")
+	}
+	if call("POST", api+"prices", 502) != "" || updates != 2 {
+		t.Fatal("更新失败不应返回外部错误正文")
+	}
+	invoke(t, h, pluginabi.MethodPluginReconfigure, priceConfig{[]byte(`prices:
+  claude-sonnet-4-6: {input: 2, cache_read: 1, cache_write: 3, output: 5}
+`)}, nil)
+	if c := record("custom", d).Cost; c == nil || !c.Custom || c.Cloud || c.Total != .002 {
+		t.Fatal("自定义价格应优先于云端价格")
+	}
+	invoke(t, h, pluginabi.MethodPluginReconfigure, priceConfig{}, nil)
+	if c := record("retained", d).Cost; c == nil || !c.Cloud || c.Total != .009 || updates != 2 {
+		t.Fatal("失败或重新配置不应清空或重新下载云端价格")
+	}
+	for _, row := range w.Current().List(monitor.Query{}).Items {
+		if row.Requested == "two" && (row.Cost == nil || row.Cost.Cloud || math.Abs(row.Cost.Write-.000255) > 1e-12) {
+			t.Fatal("更新不应重算旧记录")
+		}
+	}
+}
+
+func TestConcurrentPriceUpdate(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	p := &pricing{fetch: func() (monitor.Catalog, error) {
+		close(started)
+		<-release
+		return monitor.Catalog{"gpt-demo": {{Input: 2}}}, nil
+	}}
+	old := monitor.Catalog{"gpt-demo": {{Input: 1}}}
+	p.cloud.Store(&old)
+	result := make(chan int, 1)
+	go func() {
+		_, status := p.refresh()
+		result <- status
+	}()
+	<-started
+	if _, status := p.refresh(); status != 409 {
+		t.Error("并发更新应直接返回冲突")
+	}
+	_, before := p.lookup("gpt-demo")
+	close(release)
+	if <-result != 200 {
+		t.Fatal("手动更新失败")
+	}
+	_, after := p.lookup("gpt-demo")
+	if len(before) != 1 || before[0].Input != 1 || len(after) != 1 || after[0].Input != 2 {
+		t.Fatal("更新期间应继续读取旧价，成功后切换到新价")
 	}
 }
 

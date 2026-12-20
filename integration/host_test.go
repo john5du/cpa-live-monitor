@@ -218,8 +218,18 @@ func TestCPA(t *testing.T) {
 			t.Fatal("公开路由冲突", code)
 		}
 	}
+	if code, _ := l.send(context.Background(), "POST", management+"prices", "", ""); code != 401 {
+		t.Fatal("匿名更新价表未被拒绝", code)
+	}
+	if code, _ := l.get(resource+"prices", ""); code != 404 {
+		t.Fatal("公开路由不应提供价表", code)
+	}
+	// 隔离宿主的 HTTPS 代理指向不可用的回环端口，不连接价格服务。
+	if code, _ := l.send(context.Background(), "POST", management+"prices", l.admin, ""); code != 502 {
+		t.Fatal("离线更新未返回失败", code)
+	}
 	l.page(t, 0, 0)
-	t.Log("已验证匿名隔离、静态页及管理鉴权")
+	t.Log("已验证匿名隔离、静态页、管理鉴权及手动更新价表离线失败")
 	run := func(ctx context.Context, word string) <-chan int {
 		ch := make(chan int, 1)
 		go func() {

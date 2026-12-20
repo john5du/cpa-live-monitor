@@ -58,7 +58,10 @@ async page => {
     await frame.locator('tbody tr').waitFor({timeout:3000});
     for (const width of [1028,769,768,690,390,320]) {
       await page.setViewportSize({width,height:740});
-      for (const selector of ['.brand','#theme','#logout','#fresh','#query']) await clearOfHost(selector);
+      for (const selector of ['.brand','#theme','#logout','#fresh','#query','#update-prices','#reload']) await clearOfHost(selector);
+      if (await frame.locator('.toolbar').evaluate(el => el.scrollWidth > el.clientWidth)) {
+        throw new Error(`操作按钮在 ${width}px 超出工具栏`);
+      }
       if (await frame.locator('td:nth-child(10)').textContent() !== '0.0%' ||
           await frame.locator('td:nth-child(11)').textContent() !== '$0.0110' ||
           (width <= 960 && await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth))) {

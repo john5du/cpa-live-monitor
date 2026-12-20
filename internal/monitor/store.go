@@ -45,6 +45,7 @@ type Usage struct {
 	Total, Write5m, Write1h                                          int64
 	NonText                                                          bool
 	CustomPrice                                                      *Price
+	CloudPrices                                                      []PriceTier
 }
 
 type Metrics struct {

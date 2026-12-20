@@ -12,12 +12,30 @@ const (
 	GeminiTokens              // 输入包含缓存，推理独立于输出。
 )
 
-// ValidModelName 限定自定义价表只能引用允许展示的模型名。
+// ValidModelName 限定价表只能引用允许展示的模型名。
 func ValidModelName(model string) bool { return label(model) != "" }
 
 // Price 是单个模型的自定义固定单价，单位为美元 / 百万 Token。
 type Price struct {
 	Input, Read, Write, Output float64
+}
+
+// PriceTier 在总输入超过 After 时适用。缓存价缺失与明确免费不同。
+type PriceTier struct {
+	After         int64
+	Input, Output float64
+	Read, Write   *float64
+}
+
+type Catalog map[string][]PriceTier
+
+// Lookup 只保留该次用量对应的只读分档，不让待关联事件持有整张旧价表。
+func (c Catalog) Lookup(model string) []PriceTier {
+	model = strings.TrimPrefix(strings.ToLower(model), "models/")
+	if tiers := c[model]; len(tiers) != 0 {
+		return tiers
+	}
+	return c[snapshots[model]]
 }
 
 // Cost 只表示一次尝试的文本 Token 等价成本，不是实际扣费。
@@ -28,6 +46,44 @@ type Cost struct {
 	Output float64 `json:"output"`
 	Total  float64 `json:"total"`
 	Custom bool    `json:"custom,omitempty"`
+	Cloud  bool    `json:"cloud,omitempty"`
+}
+
+func (u Usage) unitPrice(input int64) (Price, bool) {
+	if u.CustomPrice != nil {
+		return *u.CustomPrice, true
+	}
+	if len(u.CloudPrices) == 0 {
+		model := strings.TrimPrefix(strings.ToLower(u.Model), "models/")
+		p, ok := standardPrice(model, input)
+		if strings.HasPrefix(model, "claude-") {
+			p.Write = 1.25 * p.Input
+		} else if u.Write != 0 {
+			return Price{}, false
+		}
+		return p, ok && (u.Read == 0 || p.Read != 0)
+	}
+	t := u.CloudPrices[0]
+	for _, next := range u.CloudPrices[1:] {
+		if input <= next.After {
+			break
+		}
+		t = next
+	}
+	p := Price{Input: t.Input, Output: t.Output}
+	if u.Read > 0 {
+		if t.Read == nil {
+			return Price{}, false
+		}
+		p.Read = *t.Read
+	}
+	if u.Write > 0 {
+		if t.Write == nil {
+			return Price{}, false
+		}
+		p.Write = *t.Write
+	}
+	return p, true
 }
 
 func (u Usage) estimate() (*float64, *Cost) {
@@ -55,24 +111,21 @@ func (u Usage) estimate() (*float64, *Cost) {
 	if u.NonText || u.Model == "" {
 		return &rate, nil
 	}
-	var price Price
-	var write float64
-	if u.CustomPrice != nil {
-		price = *u.CustomPrice
-		write = float64(u.Write) * price.Write
-	} else {
+	price, ok := u.unitPrice(input)
+	if !ok {
+		return &rate, nil
+	}
+	write := float64(u.Write) * price.Write
+	if u.CustomPrice == nil && (u.Write != 0 || u.Write5m != 0 || u.Write1h != 0) {
 		model := strings.TrimPrefix(strings.ToLower(u.Model), "models/")
-		p, ok := standardPrice(model, input)
-		if !ok || u.Read > 0 && p.Read == 0 {
-			return &rate, nil
-		}
-		price = p
-		// Claude 的两种写入时长单价不同。缺少拆分或其他协议的写入不能当作免费。
-		if u.Write != 0 || u.Write5m != 0 || u.Write1h != 0 {
-			if !strings.HasPrefix(model, "claude-") || u.Write5m < 0 || u.Write1h < 0 || u.Write5m != u.Write-u.Write1h {
+		if strings.HasPrefix(model, "claude-") {
+			// Claude 的缓存写入单价对应 5 分钟，1 小时按普通输入的两倍估算。
+			if u.Write5m < 0 || u.Write1h < 0 || u.Write5m != u.Write-u.Write1h {
 				return &rate, nil
 			}
-			write = price.Input * (1.25*float64(u.Write5m) + 2*float64(u.Write1h))
+			write = price.Write*float64(u.Write5m) + 2*price.Input*float64(u.Write1h)
+		} else if u.Write5m != 0 || u.Write1h != 0 {
+			return &rate, nil
 		}
 	}
 	c := &Cost{
@@ -81,6 +134,7 @@ func (u Usage) estimate() (*float64, *Cost) {
 		Write:  write / 1e6,
 		Output: float64(output) * price.Output / 1e6,
 		Custom: u.CustomPrice != nil,
+		Cloud:  u.CustomPrice == nil && len(u.CloudPrices) > 0,
 	}
 	c.Total = c.Input + c.Read + c.Write + c.Output
 	return &rate, c

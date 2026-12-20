@@ -69,11 +69,11 @@ func TestRegistration(t *testing.T) {
 	var declared registrationRoutes
 	invoke(t, h, pluginabi.MethodManagementRegister, struct{}{}, &declared)
 	for _, r := range declared.Routes {
-		if r.Menu != "" || !strings.HasPrefix(r.Path, api) || (r.Method != "GET" && r.Path != api+"watch") {
+		if r.Menu != "" || !strings.HasPrefix(r.Path, api) || (r.Method != "GET" && r.Path != api+"watch" && !(r.Method == "POST" && r.Path == api+"prices")) {
 			t.Fatal(r)
 		}
 	}
-	if len(declared.Resources) != 4 || len(declared.Routes) != 5 || declared.Resources[0].Menu != "实时请求" {
+	if len(declared.Resources) != 4 || len(declared.Routes) != 6 || declared.Resources[0].Menu != "实时请求" {
 		t.Fatal(declared)
 	}
 	for _, r := range declared.Resources[1:] {

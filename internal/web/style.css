@@ -620,6 +620,12 @@ main:has(#auth:not([hidden])) h1 { display: none; }
 }
 
 #reload.spinning svg { animation: spin 0.55s ease; }
+#update-prices:disabled svg { animation: spin 1s linear infinite; }
+#price-status.success {
+  background: var(--success-badge-bg);
+  color: var(--success-badge-text);
+  border-color: var(--success-badge-border);
+}
 
 /* 警告横幅 */
 .banner {
@@ -1300,6 +1306,7 @@ ol.timeline {
 @media (prefers-reduced-motion: reduce) {
   .badge.active::before,
   #reload.spinning svg,
+  #update-prices:disabled svg,
   dialog[open] {
     animation: none !important;
   }
@@ -1355,6 +1362,11 @@ ol.timeline {
   .toolbar .actions { margin-left: auto; }
   .toolbar button { padding: 0 10px; }
   .auth-card { padding: 24px 18px 20px; }
+}
+
+@media (max-width: 440px) {
+  .toolbar #reload, .toolbar #toggle { width: var(--control-height); padding: 0; }
+  #reload span, #toggle span { position: absolute; clip-path: inset(50%); }
 }
 
 /* CPA 悬浮按钮避让（iframe 外层）。宽屏与宿主工具栏并排，窄屏整行让位。 */

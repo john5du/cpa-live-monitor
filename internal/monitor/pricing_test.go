@@ -94,3 +94,33 @@ func TestEstimateFollowsAttempt(t *testing.T) {
 		t.Fatal("关联冲突未撤销用量和估算")
 	}
 }
+
+func TestCloudPrices(t *testing.T) {
+	free, write := 0.0, 2.5
+	catalog := Catalog{
+		"gpt-5.4":     {{Input: 3, Output: 7, Read: &free}, {After: 1000, Input: 4, Output: 12}},
+		"claude-demo": {{Input: 2, Output: 8, Write: &write}},
+	}
+	u := Usage{Format: OpenAITokens, Model: "gpt-5.4-2026-03-05", Input: 1000, Read: 500}
+	u.CloudPrices = catalog.Lookup(u.Model)
+	if _, c := u.estimate(); c == nil || !c.Cloud || c.Custom || c.Total != .0015 {
+		t.Fatal("应使用快照对应的云端基础价格，显式免费的缓存不收费")
+	}
+	u.Input++
+	if rate, c := u.estimate(); c != nil || rate == nil {
+		t.Fatal("缺少长上下文缓存价不能当作免费")
+	}
+	u.Read = 0
+	if _, c := u.estimate(); c == nil || c.Total != .004004 {
+		t.Fatal("未使用长上下文价格")
+	}
+	u = Usage{Format: ClaudeTokens, Model: "models/Claude-demo", Input: 1000, Write: 500, Write5m: 300, Write1h: 200}
+	u.CloudPrices = catalog.Lookup(u.Model)
+	if _, c := u.estimate(); c == nil || !c.Cloud || c.Write != .00155 {
+		t.Fatal("云端单价未区分 Claude 两种写入时长")
+	}
+	u.Write1h = 0
+	if _, c := u.estimate(); c != nil {
+		t.Fatal("写入时长冲突时不能估算")
+	}
+}
