@@ -1,6 +1,6 @@
 # 开发约定
 
-开始前读 [README](README.md)、[开发交接](docs/handoff.md)，再按任务查阅 [需求](docs/requirements.md) 和 [设计](docs/design.md)。文档用简洁中文，提交信息用 `type: 中文描述`。已验证行为和设计目标分开写。
+开始前读 [README](README.md)，按任务查阅[开发与发布](docs/development.md)或[安装与回退](docs/install.md)。文档用简洁中文，提交信息用 `type: 中文描述`。已验证行为和设计目标分开写。
 
 ## 范围和约束
 
@@ -12,6 +12,6 @@
 ## 代码组织与检查
 
 - `internal/monitor/`：纯 Go 状态、关联和查询；测试注入时钟，不依赖在线请求。
-- 按需新增 `cmd/live-monitor/`（CGO 导出入口）、`internal/cpa/`（ABI 适配）、`internal/web/`（内嵌静态资源）。不要用空壳程序伪装成能加载的插件。
-- 从公共 SDK 接入，版本与目标 CPA 匹配。禁止依赖个人机器的 `replace`、上游 `internal` 包或临时检出路径。引入依赖时一并提交 `go.sum`。
+- `cmd/live-monitor/` 负责 CGO 导出，`internal/cpa/` 适配宿主 ABI，`internal/web/` 存放内嵌静态资源。不要用空壳程序伪装成能加载的插件。
+- 实现或更新 CPA 适配前，核对上游最新稳定版，使用该版本的公共 SDK 和同版宿主进行验证。用 `go.mod`、`go.sum` 固定依赖，不在文档中限定 CPA 发行版本。禁止依赖个人机器的 `replace`、上游 `internal` 包或临时检出路径。依赖变更时一并提交 `go.sum`。
 - 修改 Go 后运行 `gofmt`、`go test ./...`、`go vet ./...`，涉及并发时运行 `go test -race ./...`。提交前检查 `git diff --cached --check`。本地编译通过不等同于 CPA 实际加载通过。

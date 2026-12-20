@@ -1,4 +1,4 @@
-// Package cpa 将 CPA v8.1.31 的同步借用帧投影到白名单字段。
+// Package cpa 从 CPA 同步借用帧中提取白名单字段。
 package cpa
 
 import (

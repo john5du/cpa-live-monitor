@@ -6,7 +6,7 @@
 
 **在 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 管理面板中查看实时请求日志**
 
-`CPA v8.1.31` · `原生 ABI v2` · `Linux amd64 / glibc` · [MIT](LICENSE)
+`原生 ABI v2` · `Linux amd64 / glibc` · [MIT](LICENSE)
 
 [安装与配置](#安装与配置) · [使用说明](#使用说明) · [Docker](docs/install.md#docker-compose) · [常见问题](#常见问题) · [开发与发布](docs/development.md)
 
@@ -29,7 +29,7 @@
 
 ## 安装与配置
 
-目标是 **CPA v8.1.31、Linux x86-64、glibc**。仓库名为 `cpa-live-monitor`，插件 ID、动态库基础名和配置键均为 **`live-monitor`**。
+发布包面向 **Linux x86-64 / glibc**，需使用支持原生 ABI v2 动态库插件的 CPA 构建。插件 ID、动态库基础名和配置键均为 **`live-monitor`**。
 
 1. [从源码构建](#本地构建)，或在有正式版本时从 [Releases](https://github.com/john5du/cpa-live-monitor/releases) 获取对应 ZIP 和 `checksums.txt`。先[校验 SHA-256](docs/install.md#1-获取并校验)。`registry.json` 是插件清单，不代表已上架插件商店。
 2. 将 `live-monitor.so` 放到 CPA 已配置的插件目录根部，例如 `plugins/live-monitor.so`。升级时不要覆盖已加载的动态库。
@@ -60,7 +60,7 @@ plugins:
 
 **为什么 Token、TTFT 或供应商显示 `—`？**
 
-优先使用 `selection_id` 精确关联用量。当 CPA 默认调度未提供 `selection_id` 时，插件仅在单条请求的 `TraceID` 与脱敏账号**均无歧义**时兜底关联（并在详情中说明）。共享 `TraceID`（例如同一 WebSocket 多轮）、同账号重复尝试或缺少用量上报时仍显示 `—`，不按时间或模型猜配。`—` 表示缺少可靠数据，不等于 `0`。详见[回调实测](docs/verification.md#回调实测与支持边界)。
+`—` 表示缺少可靠数据，不等于 `0`。插件优先按 `selection_id` 匹配用量。缺少该标识时，只有 `TraceID` 对应单条请求、且脱敏账号在该请求中只被选中过一次，才会尝试关联，并在详情中注明。多轮请求共用 `TraceID`、同一账号重复尝试或没有用量上报时，插件不会按时间或模型猜测。
 
 **能打开页面，为什么看不到日志？**
 
@@ -80,7 +80,7 @@ make linux-amd64   # dist/live-monitor.so 和对应的 SHA-256
 make package       # 发布用 ZIP、ZIP.sha256 和 checksums.txt
 ```
 
-[开发与发布](docs/development.md) · [安装与回退](docs/install.md) · [本地验证](docs/verification.md) · [页面验收](docs/requirements.md) · [插件设计](docs/design.md) · [源码导航](docs/handoff.md) · [开发约定](AGENTS.md)
+要验证 CPA 能否实际加载发布包中的动态库，请在原生 Linux amd64 上运行 `make integration-linux-amd64`。浏览器回归和发布步骤见[开发与发布](docs/development.md)。
 
 ## 许可证
 

@@ -1,15 +1,15 @@
 # 安装 CPA Live Monitor
 
-适用于 CLIProxyAPI（CPA）**v8.1.31、Linux x86-64、glibc**。插件在 CPA 进程内运行，请仅使用可信来源的动态库。先在隔离环境验证，并备份原配置和旧版插件。以下是操作说明，不代表已在生产环境验证。
+发布包面向 **Linux x86-64 / glibc**。请使用支持原生 ABI v2 动态库插件的 CLIProxyAPI（CPA）构建，不能使用 `no-plugin` 版。插件在 CPA 进程内运行，请仅使用可信来源的动态库。先在隔离环境验证，并备份原配置和旧版插件。
 
 ## 1. 获取并校验
 
 - 从源码构建：在 Linux amd64 上用 Go 1.26.10+、CGO 和系统 C 编译器运行 `make linux-amd64`。在 `dist/` 下运行 `shasum -a 256 -c live-monitor.so.sha256`。
-- 使用发布包：从同一可信版本获取 ZIP 和 `checksums.txt`，在单独的目录中执行以下命令。示例为 `0.1.0`，请替换成实际版本。
+- 使用发布包：从同一可信版本获取 ZIP 和 `checksums.txt`，在只含这两个文件的目录中执行：
 
 ```sh
 sha256sum -c checksums.txt
-unzip live-monitor_0.1.0_linux_amd64.zip -d live-monitor
+unzip live-monitor_*_linux_amd64.zip -d live-monitor
 (cd live-monitor && sha256sum -c checksums.sha256)
 ```
 
@@ -46,7 +46,7 @@ volumes:
 ## 3. 验证与回退
 
 - 打开管理面板「实时请求」或同源路径 `/v0/resource/plugins/live-monitor/open`。使用 HTTPS 或本机回环地址。页面能打开不代表有权查看数据；输入 **CPA 管理密钥**，不是模型 API Key。不要把密钥放进 URL。
-- 默认不记住密钥。如在私人设备上[选择记住](../README.md#使用说明)，卸载或回退前请先点击插件右上角的锁，清除浏览器内的明文密钥。退出面板或移除动态库不会自动清除它。
-- 匿名访问 `/v0/management/plugins/live-monitor/requests` 应被拒绝。在隔离环境中发起一条延迟的合成请求，确认进行中条目在请求结束后原行更新。默认调度缺少选择 ID 时，Token、TTFT 等显示 `—` 属正常现象。
-- 若加载失败，检查平台、glibc、文件名、目录、开关和宿主版本。若数据接口可匿名读取，立即禁用并排查管理路由与反代配置。
+- 默认不保存密钥。如果曾点击书签图标记住密钥，卸载或回退前请先点击插件右上角的锁，清除浏览器内的明文密钥。退出面板或移除动态库不会自动清除它。
+- 匿名访问 `/v0/management/plugins/live-monitor/requests` 应被拒绝。在隔离环境中发起一条延迟的合成请求，确认进行中条目在请求结束后原行更新。未上报用量或无法唯一匹配时，Token、TTFT 等显示 `—` 属正常现象。
+- 若加载失败，检查平台、glibc、文件名、目录、开关及宿主是否支持插件 ABI。若数据接口可匿名读取，立即禁用并排查管理路由与反代配置。
 - 回退时先禁用 `live-monitor`，确认页面与数据路由已移除、模型请求正常。卸载后再移走动态库或恢复备份；无法卸载时等维护窗口停机处理。不要直接关闭其他插件。内存记录随插件实例销毁而清空。
