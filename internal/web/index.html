@@ -34,7 +34,7 @@
       <div class="actions">
         <span id="fresh" class="fresh" hidden></span>
         <button id="theme" class="icon-btn" type="button" title="切换深浅色" aria-label="切换深浅色"><svg><use href="#moon"/></svg></button>
-        <button id="logout" class="icon-btn" type="button" hidden title="清除凭据并锁定" aria-label="清除凭据并锁定"><svg><use href="#lock"/></svg></button>
+        <button id="logout" class="icon-btn" type="button" hidden title="忘记密钥并锁定" aria-label="忘记密钥并锁定"><svg><use href="#lock"/></svg></button>
       </div>
     </header>
     <section id="auth">
@@ -48,10 +48,19 @@
           <label for="key">管理密钥</label>
           <input id="key" type="password" required autocomplete="off" placeholder="请输入管理密钥" maxlength="2048">
         </div>
+        <label class="remember">
+          <input id="remember" type="checkbox" autocomplete="off" aria-describedby="remember-note">
+          在此浏览器记住管理密钥
+        </label>
+        <small id="remember-note">勾选后将明文保存密钥并自动连接，同源脚本可读取。退出 CPA 面板不会清除，请仅在私人设备上使用。</small>
         <p id="hint" role="alert"></p>
         <button class="primary" type="submit">查看请求日志 <svg><use href="#next"/></svg></button>
-        <small>密钥仅用于当前页面内存，刷新或锁定后清除。</small>
       </form>
+      <div id="restore" class="panel auth-card" hidden>
+        <p id="restore-status" role="status">正在自动连接…</p>
+        <button id="retry" class="primary" type="button" hidden>重新连接</button>
+        <button id="forget" class="btn-ghost" type="button">忘记密钥</button>
+      </div>
     </section>
     <section id="log" class="panel" hidden>
       <div class="toolbar">
@@ -81,6 +90,7 @@
           <button id="reload" class="btn-secondary" type="button" title="立即刷新 (R)"><svg><use href="#refresh"/></svg><span>刷新</span></button>
         </div>
       </div>
+      <div id="storage-warning" class="banner" role="status" hidden>浏览器未能保存密钥，本次连接仅在当前页面有效。</div>
       <div id="warning" class="banner" role="status" hidden><svg aria-hidden="true"><use href="#alert"/></svg><span></span></div>
       <div class="scroll">
         <table aria-label="请求日志">

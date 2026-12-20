@@ -22,7 +22,7 @@
     button.querySelector('use').setAttribute('href', '#' + name);
   }
 
-  // 主题管理：同源嵌入时跟随 CPA 宿主 data-theme，独立打开时跟随系统深浅色；不读写任何存储。
+  // 主题不读写存储：同源嵌入时跟随 CPA 宿主 data-theme，独立打开时跟随系统深浅色。
   const rootEl = document.documentElement;
   const colorScheme = matchMedia('(prefers-color-scheme: dark)');
   let manualTheme = false;
@@ -100,6 +100,8 @@
   };
 
   let key = '', selected = '', offset = 0, paused = false;
+  const storageKey = 'cpa-live-monitor.managementKey';
+  let remembered = false;
   let snapshot, received, timer, spinTimer, controller, generation = 0;
   let orderedIds = [];
   const rows = new Map();
@@ -439,6 +441,11 @@
   }
   async function poll() {
     const version = generation;
+    const firstRead = !snapshot;
+    if (remembered && firstRead) {
+      $('#restore-status').textContent = '正在自动连接…';
+      $('#retry').hidden = true;
+    }
     let readingDetail = false;
     const current = new AbortController();
     controller = current;
@@ -460,8 +467,10 @@
       }
       const data = await get('requests', {status:$('#status').value, q:search, offset, limit});
       if (version !== generation) return;
+      if (!Array.isArray(data?.items)) throw new Error('列表响应无效');
       if (offset && offset >= data.total) { offset = 0; schedule(true); return; }
       render(data);
+      if (firstRead && !remembered && $('#remember').checked) rememberKey();
       if (selected) {
         readingDetail = true;
         const d = await get('detail', {id:selected});
@@ -472,7 +481,15 @@
     } catch (error) {
       if (version !== generation) return;
       if (error === 401 || error === 403) { lock('认证失败或已失效，请重新输入管理密钥。'); return; }
-      if (!snapshot) { lock('读取失败，请检查管理接口后重试。'); return; }
+      if (!snapshot) {
+        if (remembered) {
+          $('#restore-status').textContent = '自动连接失败，请检查网络或管理接口后重试。';
+          $('#retry').hidden = false;
+        } else {
+          clearPage('读取失败，请检查管理接口后重试。');
+        }
+        return;
+      }
       if (readingDetail && error === 404) {
         $('#detail').replaceChildren(node('p', '记录已过期。', 'notice'));
         $('#detail-warning').textContent = '';
@@ -483,11 +500,7 @@
       }
     } finally {
       clearTimeout(timeout);
-      if (version === generation) {
-        $('form button').disabled = false;
-        $('#hint').classList.remove('connecting');
-        if (key && !paused && !document.hidden) timer = setTimeout(poll, 1000);
-      }
+      if (version === generation && snapshot && !paused && !document.hidden) timer = setTimeout(poll, 1000);
     }
   }
   function setPaused(value) {
@@ -515,9 +528,11 @@
     syncFilterControls();
     schedule(true);
   }
-  function lock(message = '') {
+  // 离开页面只清内存。主动锁定或鉴权失败才删除本插件保存的同一把密钥。
+  function clearPage(message = '') {
     invalidate();
     key = selected = '';
+    remembered = false;
     snapshot = null;
     orderedIds = [];
     rows.clear(); $('tbody').replaceChildren(); $('#detail').replaceChildren();
@@ -527,7 +542,10 @@
     warning('');
     $('#active').classList.remove('has-live', 'is-filtering');
     $('#log').hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = true;
-    $('#auth').hidden = $('form button').disabled = false;
+    $('#restore').hidden = $('#storage-warning').hidden = true;
+    $('#auth').hidden = $('form').hidden = false;
+    $('form button').disabled = $('#key').disabled = $('#remember').disabled = false;
+    $('#remember').checked = false;
     $('#hint').classList.remove('connecting');
     $('#hint').textContent = message;
     $('#key').value = $('#query').value = '';
@@ -537,17 +555,54 @@
     setPaused(false);
   }
 
+  function rememberKey() {
+    try {
+      localStorage.setItem(storageKey, key);
+      remembered = true;
+    } catch {
+      $('#storage-warning').hidden = false;
+    }
+  }
+
+  function lock(message = '') {
+    if (remembered) {
+      try {
+        if (localStorage.getItem(storageKey) === key) localStorage.removeItem(storageKey);
+      } catch {
+        message += '无法清除已保存的密钥，请在浏览器中清除此网站的数据。';
+      }
+    }
+    clearPage(message);
+  }
+
+  function restoreKey() {
+    if (!window.isSecureContext) return;
+    try {
+      key = localStorage.getItem(storageKey) || '';
+    } catch {
+      $('.remember').hidden = true;
+      $('#remember-note').textContent = '本地存储不可用，密钥仅在当前页面有效。';
+      return;
+    }
+    if (!key) return;
+    remembered = true;
+    $('form').hidden = true;
+    $('#restore').hidden = false;
+    schedule(true);
+  }
+
   $('form').onsubmit = event => {
     event.preventDefault();
-    if (!window.isSecureContext) { lock('请通过 HTTPS 或本机回环地址访问。'); return; }
+    if (!window.isSecureContext) { clearPage('请通过 HTTPS 或本机回环地址访问。'); return; }
     key = $('#key').value.trim(); $('#key').value = '';
     if (!key) return;
-    $('form button').disabled = true;
+    $('form button').disabled = $('#key').disabled = $('#remember').disabled = true;
     $('#hint').classList.add('connecting');
     $('#hint').textContent = '正在连接…';
     schedule(true);
   };
-  $('#logout').onclick = () => lock();
+  $('#logout').onclick = $('#forget').onclick = () => lock();
+  $('#retry').onclick = () => schedule(true);
   $('#toggle').onclick = () => setPaused(!paused);
   $('#reload').onclick = triggerReload;
   $('#active').onclick = toggleActiveFilter;
@@ -635,10 +690,18 @@
   });
 
   document.addEventListener('visibilitychange', () => schedule(!snapshot));
+  window.addEventListener('storage', event => {
+    if (remembered && event.storageArea === localStorage &&
+        (event.key === null || (event.key === storageKey && event.newValue !== key))) {
+      clearPage('已保存的密钥已在其他页面更改或清除，请重新连接。');
+    }
+  });
   window.addEventListener('pagehide', () => {
     parentThemeObserver?.disconnect();
     parentThemeObserver = null;
     colorScheme.removeEventListener?.('change', onSchemeChange);
-    lock();
+    clearPage();
   });
+  window.addEventListener('pageshow', event => { if (event.persisted) restoreKey(); });
+  restoreKey();
 })();

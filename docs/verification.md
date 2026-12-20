@@ -24,9 +24,13 @@
 
 列表模型优先显示可关联的 `ResponseModel`，否则显示最近观察到的选中模型，不是对上游实际服务模型的证明。账号是对选中索引做实例级随机密钥 HMAC 后的短标识。没有选择 ID 时，**不按 TraceID、模型、账号或时间推算**供应商、TTFT、Token。全零 `Detail` 与未上报不可区分，按缺失处理；有计数的报告中保留显式的零。仅在唯一匹配时展示相应尝试的用量，不累加重试或缓存。
 
-管理面板参考 `Cli-Proxy-API-Management-Center` 的 `dab0272`，`PluginResourcePage` 用 iframe 打开资源，未提供共享管理凭据的接口。页面要求同源嵌入及 HTTPS（本机回环除外）；管理密钥仅留页面内存，锁定、认证失败或离开时清除。不读面板存储。不要把凭据、邮箱或原始请求粘贴到搜索框，搜索词属于管理 GET 查询参数。
+管理面板参考 `Cli-Proxy-API-Management-Center` 的 `dab0272`，`PluginResourcePage` 用 iframe 打开资源，未提供共享管理凭据的接口。页面要求同源嵌入及 HTTPS（本机回环除外），不读面板私有存储。不要把凭据、邮箱或原始请求粘贴到搜索框，搜索词属于管理 GET 查询参数。
 
 未验证其他 CPA 版本、musl、生产负载、第三方调度器实际提供选择 ID 的路径或真实管理面板整站联调。认证前被拦截或不经过宿主生命周期的流量不保证可见。未修改线上实例。
+
+## 记住密钥（2026-12-20）
+
+本地 Chrome 使用独立的临时浏览器配置，拦截页面和管理请求，只用合成数据。默认不保存；勾选并验证成功后，刷新、重载模拟面板 iframe、关闭并以同一配置重开 Chrome 均能自动连接。已验证主动锁定、跨页面清除、401/403 清除、断网重试和写入受限时退回当前页面连接。未在真实面板或线上环境验证。
 
 ## 复现
 
@@ -44,7 +48,7 @@ CPA_BIN="$root/dist/cpa-test" CPA_PLUGIN="$root/dist/live-monitor.so" make integ
 
 跨平台构建时可给 `make linux-amd64` 设置 `CC` 为目标工具链，例如调用上述 Zig 命令的包装脚本。macOS 原生测试将插件构建命令改为 `go build -buildmode=c-shared -o dist/live-monitor.dylib ./cmd/live-monitor`，同步替换 `CPA_PLUGIN` 后缀。宿主和插件必须同平台；集成测试自行创建并清理隔离实例，不接收外部管理地址。
 
-浏览器回归：用全新 Playwright CLI 会话打开本地回环测试实例的 `/v0/resource/plugins/live-monitor/open`，运行 `playwright-cli run-code "$(cat integration/browser.js)"`。另用 `playwright-cli run-code "$(cat integration/embedded.js)"` 检查模拟面板悬浮按钮与插件标题、主题、锁定及详情关闭按钮的布局。两个脚本均拦截管理请求并返回合成数据。不要在已登录的管理会话中运行。
+浏览器回归：用全新 Playwright CLI 会话打开本地回环测试实例的 `/v0/resource/plugins/live-monitor/open`，运行 `playwright-cli run-code "$(cat integration/browser.js)"` 检查认证、记住密钥及列表交互。另用 `playwright-cli run-code "$(cat integration/embedded.js)"` 检查模拟面板布局、重新进入和跨页面锁定。两个脚本均拦截管理请求并返回合成数据。不要在已登录的管理会话中运行。
 
 ## 回退（仅供获授权后的操作参考）
 

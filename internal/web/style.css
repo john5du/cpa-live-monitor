@@ -481,13 +481,30 @@ select:focus-visible, button:focus-visible, tr:focus-visible, #active:focus-visi
   font-size: 13.5px;
 }
 
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary-color);
+  cursor: inherit;
+}
 .auth-card small {
   display: block;
-  text-align: center;
-  margin-top: 14px;
+  margin-top: 6px;
   font-size: 12px;
   color: var(--text-tertiary);
 }
+#restore { text-align: center; }
+#forget { margin: 10px auto 0; }
 
 #hint {
   margin-top: 12px;
