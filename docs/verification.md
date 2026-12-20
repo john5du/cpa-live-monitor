@@ -44,7 +44,7 @@ CPA_BIN="$root/dist/cpa-test" CPA_PLUGIN="$root/dist/live-monitor.so" make integ
 
 跨平台构建时可给 `make linux-amd64` 设置 `CC` 为目标工具链，例如调用上述 Zig 命令的包装脚本。macOS 原生测试将插件构建命令改为 `go build -buildmode=c-shared -o dist/live-monitor.dylib ./cmd/live-monitor`，同步替换 `CPA_PLUGIN` 后缀。宿主和插件必须同平台；集成测试自行创建并清理隔离实例，不接收外部管理地址。
 
-浏览器回归：用全新 Playwright CLI 会话打开本地回环测试实例的 `/v0/resource/plugins/live-monitor/open`，运行 `playwright-cli run-code "$(cat integration/browser.js)"`。脚本拦截管理请求并返回合成数据。不要在已登录的管理会话中运行。
+浏览器回归：用全新 Playwright CLI 会话打开本地回环测试实例的 `/v0/resource/plugins/live-monitor/open`，运行 `playwright-cli run-code "$(cat integration/browser.js)"`。另用 `playwright-cli run-code "$(cat integration/embedded.js)"` 检查模拟面板悬浮按钮与插件标题、主题、锁定及详情关闭按钮的布局。两个脚本均拦截管理请求并返回合成数据。不要在已登录的管理会话中运行。
 
 ## 回退（仅供获授权后的操作参考）
 

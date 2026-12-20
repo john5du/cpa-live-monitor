@@ -30,6 +30,7 @@ jobs:
         run: |
           node --check internal/web/app.js
           node --check integration/browser.js
+          node --check integration/embedded.js
           make check
       - name: Build, package and load in an isolated CPA instance
         run: make integration-linux-amd64
