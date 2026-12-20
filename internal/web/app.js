@@ -1,6 +1,7 @@
 'use strict';
 (() => {
-  document.documentElement.classList.toggle('embedded', window.self !== window.top);
+  const embedded = window.self !== window.top;
+  document.documentElement.classList.toggle('embedded', embedded);
   const $ = selector => document.querySelector(selector);
   const dialog = $('dialog');
   const statuses = Object.fromEntries(Array.from($('#status').options, o => [o.value, o.text]));
@@ -20,15 +21,87 @@
   function icon(button, name) {
     button.querySelector('use').setAttribute('href', '#' + name);
   }
-  function theme(dark) {
-    document.documentElement.classList.toggle('dark', dark);
-    icon($('#theme'), dark ? 'sun' : 'moon');
+
+  // 主题管理：同源嵌入时跟随 CPA 宿主 data-theme，独立打开时跟随系统深浅色；不读写任何存储。
+  const rootEl = document.documentElement;
+  const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+  let manualTheme = false;
+  let lastLightVariant = 'light';
+  let parentThemeObserver = null;
+
+  function applyTheme(mode) {
+    const normalized = mode === 'dark' ? 'dark' : mode === 'white' ? 'white' : 'light';
+    if (normalized !== 'dark') lastLightVariant = normalized;
+    if (normalized === 'light') {
+      rootEl.removeAttribute('data-theme');
+    } else {
+      rootEl.setAttribute('data-theme', normalized);
+    }
+    rootEl.classList.toggle('dark', normalized === 'dark');
+    const isDark = normalized === 'dark';
+    icon($('#theme'), isDark ? 'sun' : 'moon');
+    $('#theme').setAttribute('aria-label', isDark ? '切换为浅色主题' : '切换为深色主题');
+    $('#theme').title = isDark ? '切换为浅色主题' : '切换为深色主题';
   }
-  theme(matchMedia('(prefers-color-scheme: dark)').matches);
-  $('#theme').onclick = () => theme(!document.documentElement.classList.contains('dark'));
+
+  function readParentTheme() {
+    if (!embedded) return null;
+    try {
+      const parentDoc = window.parent.document.documentElement;
+      if (!parentDoc) return null;
+      const attr = parentDoc.getAttribute('data-theme');
+      if (attr === 'dark') return 'dark';
+      if (attr === 'white') return 'white';
+      // CPA 宿主浅色（骨白羊皮纸）为移除 data-theme 属性
+      if (attr === null || attr === '') return 'light';
+      return 'light';
+    } catch {
+      return null;
+    }
+  }
+
+  function syncAutoTheme() {
+    if (manualTheme) return;
+    const parentMode = readParentTheme();
+    if (parentMode != null) {
+      applyTheme(parentMode);
+      return;
+    }
+    applyTheme(colorScheme.matches ? 'dark' : 'light');
+  }
+
+  if (embedded) {
+    try {
+      const parentDoc = window.parent.document.documentElement;
+      if (parentDoc) {
+        parentThemeObserver = new MutationObserver(() => {
+          manualTheme = false;
+          syncAutoTheme();
+        });
+        parentThemeObserver.observe(parentDoc, {attributes:true, attributeFilter:['data-theme']});
+      }
+    } catch {
+      parentThemeObserver = null;
+    }
+  }
+
+  function onSchemeChange() {
+    if (!manualTheme && readParentTheme() == null) {
+      applyTheme(colorScheme.matches ? 'dark' : 'light');
+    }
+  }
+  colorScheme.addEventListener?.('change', onSchemeChange);
+
+  syncAutoTheme();
+  $('#theme').onclick = () => {
+    manualTheme = true;
+    const isDark = rootEl.classList.contains('dark');
+    applyTheme(isDark ? lastLightVariant : 'dark');
+  };
 
   let key = '', selected = '', offset = 0, paused = false;
   let snapshot, received, timer, spinTimer, controller, generation = 0;
+  let orderedIds = [];
   const rows = new Map();
 
   function setMetric(el, formatted) {
@@ -93,19 +166,57 @@
     }
     cell.title = [main, secondary].filter(Boolean).join(' ');
   }
-  function syncSearchState() {
+  function hasActiveFilters() {
+    return $('#status').value !== 'all' || $('#query').value.trim().length > 0;
+  }
+  function syncFilterControls() {
     const hasValue = $('#query').value.length > 0;
     $('#clear-query').hidden = !hasValue;
     $('.search').classList.toggle('has-value', hasValue);
+    $('#reset-filters').hidden = !hasActiveFilters();
+  }
+  function resetFilters() {
+    $('#query').value = '';
+    $('#status').value = 'all';
+    offset = 0;
+    syncFilterControls();
+    schedule(true);
+  }
+  function syncDetailNav() {
+    const idx = selected ? orderedIds.indexOf(selected) : -1;
+    const posEl = $('#detail-position');
+    if (idx >= 0 && orderedIds.length > 0) {
+      posEl.textContent = `${idx + 1} / ${orderedIds.length}`;
+      posEl.hidden = false;
+      $('#detail-prev').disabled = idx <= 0;
+      $('#detail-next').disabled = idx >= orderedIds.length - 1;
+    } else {
+      posEl.textContent = '';
+      posEl.hidden = true;
+      $('#detail-prev').disabled = true;
+      $('#detail-next').disabled = true;
+    }
   }
   function openDetail(id) {
     selected = id;
     highlight();
+    syncDetailNav();
     $('#detail').replaceChildren(node('p', '正在读取详情…', 'detail-loading'));
     $('#detail-warning').textContent = '';
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
+    $('#detail').scrollTop = 0;
     schedule(true);
+  }
+  function stepDetail(delta) {
+    if (!orderedIds.length) return;
+    const idx = selected ? orderedIds.indexOf(selected) : -1;
+    const nextIdx = idx < 0 ? 0 : idx + delta;
+    if (nextIdx < 0 || nextIdx >= orderedIds.length) return;
+    const nextId = orderedIds[nextIdx];
+    const tr = rows.get(nextId);
+    if (tr) tr.scrollIntoView({block:'nearest'});
+    openDetail(nextId);
   }
   function makeRow(id) {
     const tr = node('tr');
@@ -160,7 +271,8 @@
     $('#page').textContent = `${1 + offset / limit} / ${Math.max(1, Math.ceil(data.total / limit))}`;
     $('#prev').disabled = offset === 0;
     $('#nextPage').disabled = offset + limit >= data.total;
-    const ids = new Set(data.items.map(r => r.id));
+    orderedIds = data.items.map(r => r.id);
+    const ids = new Set(orderedIds);
     for (const [id, tr] of rows) {
       if (!ids.has(id)) { tr.remove(); rows.delete(id); }
     }
@@ -172,10 +284,13 @@
       if (tr.signature !== signature) { fill(tr, r); tr.signature = signature; }
     });
     highlight();
+    syncDetailNav();
+    syncFilterControls();
+    const filtered = hasActiveFilters();
     $('#empty').hidden = data.total !== 0;
-    const filtered = $('#status').value !== 'all' || $('#query').value.trim();
     $('#empty strong').textContent = filtered ? '没有匹配的请求' : '暂无请求记录';
-    $('#empty span').textContent = filtered ? '请尝试其他关键词或状态筛选。' : '新的模型请求会自动出现在这里。';
+    $('#empty .empty-copy span').textContent = filtered ? '请尝试其他关键词或状态筛选。' : '新的模型请求会自动出现在这里。';
+    $('#empty-reset').hidden = !filtered;
     warning(data.dropped ? `观测容量已达上限，累计丢弃 ${number(data.dropped)} 次事件。` : '');
     fresh();
     tick();
@@ -212,24 +327,27 @@
       hero.append(node('p', `→ ${d.model}`, 'detail-rewrite mono'));
     }
 
-    const routeSec = node('section', null, 'detail-section');
-    routeSec.append(node('h3', '路由与上下文'));
-    const route = node('dl');
-    function addField(dl, label, value, mono = false) {
-      const cell = node('div');
+    function addRow(dl, label, value, mono = false) {
+      const row = node('div');
       const hasVal = value != null && value !== '' && value !== '—';
       const dd = node('dd', hasVal ? value : '—', hasVal ? (mono ? 'mono' : '') : 'empty-val');
-      cell.append(node('dt', label), dd);
-      dl.append(cell);
+      row.append(node('dt', label), dd);
+      dl.append(row);
       return dd;
     }
-    addField(route, '实际模型', d.model, true);
-    addField(route, '协议', d.protocol, true);
-    addField(route, '供应商', d.provider);
-    addField(route, '账号', d.account, true);
-    addField(route, '思考强度', eff, true);
-    addField(route, '传输模式', d.stream ? '流式' : '非流式');
-    routeSec.append(route);
+
+    const routeSec = node('section', null, 'detail-section');
+    routeSec.append(node('h3', '路由与上下文'));
+    const routeGroup = node('div', null, 'detail-group');
+    const route = node('dl', null, 'kv-list');
+    addRow(route, '实际模型', d.model, true);
+    addRow(route, '协议', d.protocol, true);
+    addRow(route, '供应商', d.provider);
+    addRow(route, '账号', d.account, true);
+    addRow(route, '思考强度', eff, true);
+    addRow(route, '传输模式', d.stream ? '流式' : '非流式');
+    routeGroup.append(route);
+    routeSec.append(routeGroup);
 
     const metricSec = node('section', null, 'detail-section');
     metricSec.append(node('h3', '延迟与用量'));
@@ -247,13 +365,15 @@
     ttftCard.append(ttftVal);
     pairGrid.append(totalCard, ttftCard);
 
+    const tokensGroup = node('div', null, 'detail-group');
     const tokens = node('dl', null, 'metrics-grid');
-    addField(tokens, '输入 Token', number(m?.input), true);
-    addField(tokens, '输出 Token', number(m?.output), true);
-    addField(tokens, '缓存读取', number(m?.cache_read), true);
-    addField(tokens, '缓存写入', number(m?.cache_write), true);
-    addField(tokens, '推理 Token', number(m?.reasoning), true);
-    metricSec.append(pairGrid, tokens);
+    addRow(tokens, '输入 Token', number(m?.input), true);
+    addRow(tokens, '输出 Token', number(m?.output), true);
+    addRow(tokens, '缓存读取', number(m?.cache_read), true);
+    addRow(tokens, '缓存写入', number(m?.cache_write), true);
+    addRow(tokens, '推理 Token', number(m?.reasoning), true);
+    tokensGroup.append(tokens);
+    metricSec.append(pairGrid, tokensGroup);
 
     if (!m) metricSec.append(node('p', '尚无可唯一关联的用量，缺失字段以 — 表示。', 'notice'));
     if (m && m.inferred) metricSec.append(node('p', '已按请求追踪与账号唯一关联用量。', 'notice'));
@@ -261,6 +381,7 @@
 
     const timelineSec = node('section', null, 'detail-section');
     timelineSec.append(node('h3', '事件时间线'));
+    const timelineGroup = node('div', null, 'detail-group timeline-box');
     const events = [[d.started_ms, '请求开始', new Date(d.started_ms).toLocaleDateString('zh-CN'), 'ev-start', null]];
     (d.attempts || []).forEach((a, i) => {
       events.push([a.selected_ms, `选择 ${i + 1}`, `${a.model || '—'} · ${a.account || '—'}`, 'ev-select', null]);
@@ -299,7 +420,8 @@
       }
       list.append(item);
     }
-    timelineSec.append(list, node('p', '选择记录不一定代表已发送上游请求。', 'timeline-foot'));
+    timelineGroup.append(list);
+    timelineSec.append(timelineGroup, node('p', '选择记录不一定代表已发送上游请求。', 'timeline-foot'));
     box.replaceChildren(hero, routeSec, metricSec, timelineSec);
     tick();
   }
@@ -354,7 +476,7 @@
       if (readingDetail && error === 404) {
         $('#detail').replaceChildren(node('p', '记录已过期。', 'notice'));
         $('#detail-warning').textContent = '';
-        selected = ''; highlight();
+        selected = ''; highlight(); syncDetailNav();
       } else {
         if (!readingDetail) warning('读取失败，当前显示的快照可能已过期。');
         if (selected) $('#detail-warning').textContent = '读取失败，详情可能已过期。';
@@ -373,22 +495,35 @@
     icon($('#toggle'), paused ? 'play' : 'pause');
     $('#toggle span').textContent = paused ? '恢复' : '暂停';
     $('#toggle').classList.toggle('paused', paused);
+    $('#toggle').setAttribute('aria-pressed', String(paused));
     fresh();
     schedule();
+  }
+  function triggerReload() {
+    const btn = $('#reload');
+    btn.classList.remove('spinning');
+    void btn.offsetWidth;
+    btn.classList.add('spinning');
+    clearTimeout(spinTimer);
+    spinTimer = setTimeout(() => btn.classList.remove('spinning'), 600);
+    schedule(true);
   }
   function toggleActiveFilter() {
     const status = $('#status');
     status.value = status.value === 'active' ? 'all' : 'active';
     offset = 0;
+    syncFilterControls();
     schedule(true);
   }
   function lock(message = '') {
     invalidate();
     key = selected = '';
     snapshot = null;
+    orderedIds = [];
     rows.clear(); $('tbody').replaceChildren(); $('#detail').replaceChildren();
     dialog.close();
-    for (const id of ['active', 'count', 'page', 'detail-warning']) $('#' + id).textContent = '';
+    for (const id of ['active', 'count', 'page', 'detail-warning', 'detail-position']) $('#' + id).textContent = '';
+    $('#detail-position').hidden = true;
     warning('');
     $('#active').classList.remove('has-live', 'is-filtering');
     $('#log').hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = true;
@@ -396,8 +531,9 @@
     $('#hint').classList.remove('connecting');
     $('#hint').textContent = message;
     $('#key').value = $('#query').value = '';
-    syncSearchState();
     $('#status').value = 'all'; offset = 0;
+    syncFilterControls();
+    syncDetailNav();
     setPaused(false);
   }
 
@@ -413,15 +549,7 @@
   };
   $('#logout').onclick = () => lock();
   $('#toggle').onclick = () => setPaused(!paused);
-  $('#reload').onclick = () => {
-    const btn = $('#reload');
-    btn.classList.remove('spinning');
-    void btn.offsetWidth;
-    btn.classList.add('spinning');
-    clearTimeout(spinTimer);
-    spinTimer = setTimeout(() => btn.classList.remove('spinning'), 600);
-    schedule(true);
-  };
+  $('#reload').onclick = triggerReload;
   $('#active').onclick = toggleActiveFilter;
   $('#active').onkeydown = event => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -430,32 +558,87 @@
     }
   };
   $('#query').oninput = () => {
-    syncSearchState();
+    syncFilterControls();
     offset = 0;
     schedule(true, 250);
   };
+  $('#query').onkeydown = event => {
+    if (event.key === 'Escape') {
+      if ($('#query').value) {
+        event.preventDefault();
+        $('#query').value = '';
+        syncFilterControls();
+        offset = 0;
+        schedule(true);
+      } else {
+        $('#query').blur();
+      }
+    }
+  };
   $('#clear-query').onclick = () => {
     $('#query').value = '';
-    syncSearchState();
+    syncFilterControls();
     offset = 0;
     $('#query').focus();
     schedule(true);
   };
-  $('#status').onchange = () => { offset = 0; schedule(true); };
+  $('#reset-filters').onclick = resetFilters;
+  $('#empty-reset').onclick = resetFilters;
+  $('#status').onchange = () => {
+    offset = 0;
+    syncFilterControls();
+    schedule(true);
+  };
   $('#prev').onclick = () => { offset = Math.max(0, offset - limit); schedule(true); };
   $('#nextPage').onclick = () => { offset += limit; schedule(true); };
+  $('#detail-prev').onclick = () => stepDetail(-1);
+  $('#detail-next').onclick = () => stepDetail(1);
   $('#dismiss').onclick = () => dialog.close();
-  dialog.onclose = () => { selected = ''; $('#detail').replaceChildren(); highlight(); schedule(); };
-  dialog.onclick = event => { if (event.clientX < dialog.getBoundingClientRect().left) dialog.close(); };
+  dialog.onclose = () => { selected = ''; $('#detail').replaceChildren(); highlight(); syncDetailNav(); schedule(); };
+  dialog.onclick = event => { if (event.target === dialog && event.detail > 0 && event.clientX < dialog.getBoundingClientRect().left) dialog.close(); };
+
   document.addEventListener('keydown', event => {
-    if (event.key === '/' && !$('#log').hidden && !dialog.open && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const tag = document.activeElement?.tagName;
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+    if ($('#log').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+    const activeTag = document.activeElement?.tagName;
+    const inField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+    if (dialog.open) {
+      if (event.key === 'ArrowDown' || event.key === 'j') {
         event.preventDefault();
-        setTimeout(() => $('#query').focus(), 0);
+        stepDetail(1);
+      } else if (event.key === 'ArrowUp' || event.key === 'k') {
+        event.preventDefault();
+        stepDetail(-1);
       }
+      return;
+    }
+
+    if (inField) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      setTimeout(() => $('#query').focus(), 0);
+    } else if (event.key === 'r' || event.key === 'R') {
+      event.preventDefault();
+      triggerReload();
+    } else if (event.key === 'p' || event.key === 'P') {
+      event.preventDefault();
+      setPaused(!paused);
+    } else if (event.key === 'ArrowDown' || event.key === 'j' || event.key === 'ArrowUp' || event.key === 'k') {
+      const trs = Array.from(document.querySelectorAll('tbody tr'));
+      if (!trs.length) return;
+      event.preventDefault();
+      const delta = (event.key === 'ArrowDown' || event.key === 'j') ? 1 : -1;
+      const currentIdx = trs.indexOf(document.activeElement);
+      const nextIdx = currentIdx < 0 ? (delta > 0 ? 0 : trs.length - 1) : Math.max(0, Math.min(trs.length - 1, currentIdx + delta));
+      trs[nextIdx].focus();
     }
   });
+
   document.addEventListener('visibilitychange', () => schedule(!snapshot));
-  window.addEventListener('pagehide', () => lock());
+  window.addEventListener('pagehide', () => {
+    parentThemeObserver?.disconnect();
+    parentThemeObserver = null;
+    colorScheme.removeEventListener?.('change', onSchemeChange);
+    lock();
+  });
 })();
