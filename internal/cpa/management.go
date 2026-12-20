@@ -11,6 +11,7 @@ import (
 	"github.com/john5du/cpa-live-monitor"
 	"github.com/john5du/cpa-live-monitor/internal/monitor"
 	"github.com/john5du/cpa-live-monitor/internal/web"
+	wire "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi/v2"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
@@ -70,7 +71,7 @@ func watch(w *monitor.Watchers, method string, q url.Values) int {
 	return http.StatusNoContent
 }
 
-func serve(w *monitor.Watchers, method, path string, q url.Values) pluginapi.ManagementResponse {
+func serve(w *monitor.Watchers, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
 	h := http.Header{"Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
 	res := pluginapi.ManagementResponse{StatusCode: 404, Headers: h}
 	if path == api+"watch" {
@@ -113,7 +114,14 @@ func serve(w *monitor.Watchers, method, path string, q url.Values) pluginapi.Man
 		}
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		data = s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), Offset: offset, Limit: limit})
+		page := s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), Offset: offset, Limit: limit})
+		data = page
+		if q.Has("viewer") && q.Get("accounts") == "1" {
+			data = struct {
+				monitor.Page
+				Accounts map[string]*accountInfo `json:"accounts"`
+			}{page, lookupAccounts(host, s.AccountIndexes(page.Items, q.Get("detail")))}
+		}
 	case api + "detail":
 		s := w.Current()
 		if s == nil {

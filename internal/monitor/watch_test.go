@@ -47,8 +47,8 @@ func TestSharedWindow(t *testing.T) {
 	next.Use(u)
 	next.Before(req("new"))
 	next.After(req("new"), pick("next"))
-	if got := only(t, next); got.Metrics != nil || got.Account == row.Account {
-		t.Fatal("待匹配用量、迟到用量或账号标识跨轮保留")
+	if got := only(t, next); got.Metrics != nil || got.Account != row.Account || got.ID == row.ID {
+		t.Fatal("用量或请求跨轮保留，或 CPA 账号索引发生变化")
 	}
 }
 

@@ -17,11 +17,20 @@ async page => {
     check(await el('#remember-note').isVisible(), '开启记住密钥时未提示明文保存');
     await el('form button').click();
   };
+  const email = 'alice+primary@example.invalid';
+  const first = '0123456789abcdef', last = 'abcdef0123456789', unknown = '9999000011112222';
+  const accounts = {
+    [first]:{note:'备用账号', auth_type:'api_key'},
+    [last]:{provider:'codex', email, note:'主力 01', auth_type:'oauth', priority:0, status:'active'},
+    [unknown]:null
+  };
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
     id:String(i), status, requested_model:'demo', model:'demo', stream:true,
-    started_ms:Date.now()-5000, duration_ms:5000, attempts:[], metrics:{input:0}
+    account:i ? unknown : last, started_ms:Date.now()-5000, duration_ms:5000,
+    attempts:[first, last].map((account, j) => ({account, selected_ms:Date.now()-4000+j*100})),
+    metrics:{input:0, auth_type:i ? 'api_key' : ''}
   }));
-  let mode = '', requests = 0, leaked = false, beats = 0;
+  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0;
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
@@ -29,7 +38,7 @@ async page => {
     const viewer = url.searchParams.get('viewer');
     const watch = url.pathname.endsWith('/watch');
     if (!watch) requests++;
-    if (url.href.includes(auth)) leaked = true;
+    if (url.href.includes(auth) || decodeURIComponent(url.href).includes(email)) leaked = true;
     if (mode === 'network') return route.abort();
     if (mode === 'denied' || route.request().headers().authorization !== 'Bearer ' + auth) {
       return route.fulfill({status:401,body:'{}'});
@@ -52,7 +61,9 @@ async page => {
     if (mode === 'slow' && status === 'succeeded') await wait(600);
     const items = rows.filter(r => (status === 'all' || r.status === status) && !url.searchParams.get('q'));
     if (mode === 'inject') items[0] = {...rows[0], requested_model:'<img src=x onerror=alert(1)>'};
-    return route.fulfill({json:{server_time_ms:Date.now(), active_count:0, total:items.length, items}});
+    const data = {server_time_ms:Date.now(), active_count:0, total:items.length, items};
+    if (url.searchParams.get('accounts') === '1') { data.accounts = accounts; lookups++; }
+    return route.fulfill({json:data});
   });
   try {
     await page.clock.install();
@@ -64,6 +75,11 @@ async page => {
     await el('form button').click();
     await el('tbody tr').first().waitFor({timeout:4000});
     check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '未勾选就保存了密钥');
+    const accountCells = el('tbody td:nth-child(3)');
+    check(await accountCells.first().locator('.account-sub').textContent() === email &&
+      (await accountCells.first().textContent()).includes('codex · OAuth'), '未显示完整邮箱、供应商或认证方式');
+    check((await accountCells.last().textContent()).includes('API Key') &&
+      await accountCells.last().locator('.account-sub').textContent() === unknown, '缺少目录信息时未显示原始索引');
     await el('#toggle').click();
     const initial = requests;
     await wait(1200);
@@ -74,10 +90,12 @@ async page => {
     check(requests === initial+1, '暂停时手动刷新异常');
     await el('#toggle').click(); await wait(300);
     check(requests === initial+2, '恢复后未立即刷新');
+    check(lookups === 1, '普通轮询不应重复读取账号目录');
     const [old] = viewers;
     viewers.clear();
     await el('#reload').click(); await wait(400);
     check(viewers.size === 1 && !viewers.has(old) && requests === initial+4, '页面超时后未重新加入');
+    check(lookups === 2, '重新加入后应重新查询账号目录');
     mode = 'slow';
     await el('#status').selectOption('succeeded'); await wait(60);
     await el('#status').selectOption('canceled'); await wait(850);
@@ -95,6 +113,11 @@ async page => {
     check(await el('td:nth-child(7)').first().textContent() === '0', '确定的零被隐藏');
     mode = '';
     await el('tbody tr').first().click(); await el('#detail ol').waitFor({timeout:3000});
+    check(lookups === 3, '打开详情时未更新账号信息');
+    const route = await el('#detail .kv-list').innerText();
+    check([email, last, '主力 01', 'OAuth', '正常', '当前优先级'].every(v => route.includes(v)), '详情账号信息缺失');
+    const timeline = await el('#detail ol').textContent();
+    check([first, '备用账号', last, email].every(v => timeline.includes(v)), '切换账号时未逐次展示账号');
     mode = 'denied';
     await el('#key').waitFor({timeout:4000});
     check(await el('tbody tr').count() === 0 && await el('#detail').textContent() === '', '鉴权失败未清空');

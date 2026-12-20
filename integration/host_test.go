@@ -113,6 +113,9 @@ func start(t *testing.T, upstream string) lab {
 	}
 	must(os.Mkdir(filepath.Join(dir, "plugins"), 0700))
 	must(os.Mkdir(filepath.Join(dir, "auth"), 0700))
+	// 文件账号也只请求本地模拟上游，用于验证真实宿主的账号目录投影。
+	auth := fmt.Sprintf(`{"type":"kimi","email":"demo+test@example.invalid","access_token":"synthetic-only","base_url":%q,"note":"测试账号","priority":3}`, upstream)
+	must(os.WriteFile(filepath.Join(dir, "auth", "demo.json"), []byte(auth), 0600))
 	must(os.WriteFile(filepath.Join(dir, "plugins", "live-monitor"+filepath.Ext(plugin)), lib, 0600))
 	sock, err := net.Listen("tcp", "127.0.0.1:0")
 	must(err)
@@ -254,7 +257,7 @@ func TestCPA(t *testing.T) {
 	p = l.page(t, 2, 0)
 	for _, r := range p.Items {
 		if r.ID == id {
-			if r.Status != "succeeded" || r.Duration == nil || *r.Duration < 4900 || r.Account == "" || r.Model != "test-upstream" {
+			if r.Status != "succeeded" || r.Duration == nil || *r.Duration < 4900 || len(r.Account) != 16 || r.Model != "test-upstream" {
 				t.Fatal("慢请求终态错误")
 			}
 		} else if r.Status != "canceled" || r.Code != nil {
@@ -307,6 +310,9 @@ func TestCPA(t *testing.T) {
 	if json.Unmarshal(b, &d) != nil || len(d.Attempts) != 2 || d.Status != "succeeded" {
 		t.Fatal("重试选择与终态不符", len(d.Attempts))
 	}
+	if d.Attempts[0].Account == d.Attempts[1].Account || d.Account != d.Attempts[1].Account {
+		t.Fatal("未按选择保留不同的 CPA 账号索引")
+	}
 	t.Log("已验证一次失败后切换账号成功")
 	if code := <-run(context.Background(), "invalid-fixture"); code != 400 {
 		t.Fatal("上游错误状态变化", code)
@@ -334,6 +340,30 @@ func TestCPA(t *testing.T) {
 		t.Fatal("重新打开后仍可查询旧详情", code)
 	}
 	t.Log("已验证按需监听、多页面共享、最后一页离开清空")
+	code, _ = l.send(context.Background(), "POST", chat, l.client, strings.Replace(payload, `"demo"`, `"kimi-k2.5"`, 1))
+	if code != 200 {
+		t.Fatal("本地文件账号请求失败", code)
+	}
+	p = l.page(t, 1, 0)
+	code, b = l.get(management+"requests?viewer="+viewerA+"&accounts=1", l.admin)
+	var result struct {
+		Accounts map[string]struct {
+			Email, Note, Provider string
+			Priority              int
+		}
+	}
+	if code != 200 || json.Unmarshal(b, &result) != nil || len(result.Accounts) != 1 || bytes.Contains(b, []byte("synthetic-only")) || bytes.Contains(b, []byte(mock.URL)) {
+		t.Fatal("账号目录范围或字段异常")
+	}
+	info := result.Accounts[p.Items[0].Account]
+	if info.Email != "demo+test@example.invalid" || info.Note != "测试账号" || info.Provider != "kimi" || info.Priority != 3 {
+		t.Fatal("未能按原始索引解析完整账号信息")
+	}
+	_, b = l.get(management+"detail?id="+p.Items[0].ID, l.admin)
+	if bytes.Contains(b, []byte("example.invalid")) {
+		t.Fatal("账号邮箱不应写入请求详情")
+	}
+	t.Log("已验证按 CPA 账号索引查询完整邮箱、备注和优先级")
 	for _, enabled := range []bool{false, true, false} {
 		code, _ := l.send(context.Background(), "PATCH", management+"enabled", l.admin, fmt.Sprintf(`{"enabled":%t}`, enabled))
 		if code != 200 {

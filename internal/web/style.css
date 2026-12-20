@@ -751,7 +751,7 @@ td strong.mono { font-size: 12.5px; letter-spacing: -0.01em; }
   color: var(--text-tertiary);
   margin-top: 1px;
 }
-.account-sub { font-size: 11.5px; }
+.account-sub { white-space: normal; overflow-wrap: anywhere; }
 
 .model-head {
   display: flex;
@@ -1108,6 +1108,7 @@ dl.kv-list dt {
   color: var(--text-secondary);
 }
 dl.kv-list dd {
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 550;
   color: var(--text-primary);
@@ -1243,6 +1244,7 @@ ol.timeline {
   color: var(--text-primary);
 }
 .ev-note {
+  overflow-wrap: anywhere;
   margin-top: 3px;
   font-size: 12.5px;
   color: var(--text-secondary);

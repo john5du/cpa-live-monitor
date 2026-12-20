@@ -6,7 +6,9 @@ async page => {
   }
   const viewport = page.viewportSize();
   const shell = new URL('/test-embedded', url).href;
-  const row = {id:'1',model:'demo',status:'active',started_ms:Date.now(),attempts:[]};
+  const account = '0123456789abcdef', email = 'very.long.synthetic.account+primary@example.invalid';
+  const row = {id:'1',account,model:'demo',status:'active',started_ms:Date.now(),attempts:[]};
+  const accounts = {[account]:{email, provider:'codex', auth_type:'oauth'}};
   const frame = page.frameLocator('iframe');
   const storageKey = 'cpa-live-monitor.managementKey';
   if (await page.evaluate(() => localStorage.length || sessionStorage.length)) throw new Error('请使用全新浏览器会话');
@@ -32,7 +34,7 @@ async page => {
       return route.fulfill({status:204});
     }
     return route.fulfill({json:path.endsWith('/detail') ? row :
-      {server_time_ms:Date.now(),active_count:1,total:1,items:[row]}});
+      {server_time_ms:Date.now(),active_count:1,total:1,items:[row],accounts}});
   };
   await page.route(management, mock);
   async function clearOfHost(selector) {
@@ -56,6 +58,10 @@ async page => {
     for (const width of [1028,769,768,690,390,320]) {
       await page.setViewportSize({width,height:740});
       for (const selector of ['.brand','#theme','#logout','#fresh','#query']) await clearOfHost(selector);
+      const text = frame.locator('.account-sub');
+      if (await text.textContent() !== email || await text.evaluate(el => el.scrollWidth > el.clientWidth + 1)) {
+        throw new Error(`账号邮箱在 ${width}px 被截断`);
+      }
       await frame.locator('#theme').click({timeout:2000});
       await frame.locator('tbody tr').click();
       await clearOfHost('#detail-title');

@@ -105,6 +105,10 @@
   let snapshot, received, timer, spinTimer, controller, generation = 0;
   let orderedIds = [];
   const rows = new Map();
+  // 账号目录只在本页内存中使用，重新加入监听时不复用旧映射。
+  let accounts = new Map(), accountsAt = 0, accountsOffset = 0;
+  const authTypes = {oauth:'OAuth', api_key:'API Key'};
+  const accountStates = {active:'正常', pending:'待处理', refreshing:'刷新中', error:'异常', disabled:'已禁用', unavailable:'不可用'};
 
   function setMetric(el, formatted) {
     el.textContent = formatted;
@@ -158,15 +162,18 @@
     }
     cell.title = [requested, eff ? `思考强度: ${eff}` : '', rewritten].filter(Boolean).join(' ');
   }
-  function pair(cell, main, secondary, opts = {}) {
-    const primary = main
-      ? node('strong', main, opts.mono ? 'mono' : '')
-      : node('span', '—', 'empty-val');
-    cell.replaceChildren(primary);
-    if (secondary) {
-      cell.append(node('span', secondary, opts.secondaryClass || 'sub'));
-    }
-    cell.title = [main, secondary].filter(Boolean).join(' ');
+  function accountName(info) {
+    return info?.email || info?.note || info?.label;
+  }
+  function accountCell(cell, r) {
+    const info = accounts.get(r.account);
+    const provider = r.provider || info?.provider;
+    const type = authTypes[r.metrics?.auth_type || info?.auth_type];
+    const main = [provider, type].filter(Boolean).join(' · ');
+    const name = accountName(info) || r.account;
+    cell.replaceChildren(main ? node('strong', main) : node('span', '—', 'empty-val'));
+    if (name) cell.append(node('span', name, 'sub mono account-sub'));
+    cell.title = [...new Set([main, name, info?.note, info?.label, r.account].filter(Boolean))].join('\n');
   }
   function hasActiveFilters() {
     return $('#status').value !== 'all' || $('#query').value.trim().length > 0;
@@ -201,6 +208,7 @@
   }
   function openDetail(id) {
     selected = id;
+    accountsAt = -Infinity; // 新打开的详情可能包含列表里看不到的重试账号。
     highlight();
     syncDetailNav();
     $('#detail').replaceChildren(node('p', '正在读取详情…', 'detail-loading'));
@@ -249,7 +257,7 @@
     cells[0].textContent = time(r.started_ms);
     cells[0].title = new Date(r.started_ms).toLocaleString('zh-CN');
     modelCell(cells[1], r.requested_model, r.model, m?.effort || r.effort);
-    pair(cells[2], r.provider, r.account, {secondaryClass:'sub mono account-sub'});
+    accountCell(cells[2], r);
     cells[3].replaceChildren(badge(r));
     if (r.code != null) cells[3].append(codeBadge(r.code));
     elapsed(cells[4], r);
@@ -259,6 +267,13 @@
     setMetric(cells[8], number(m?.cache_read));
   }
   function render(data) {
+    const refreshAccounts = !!data.accounts;
+    if (refreshAccounts) {
+      accounts = new Map(Object.entries(data.accounts));
+      accountsAt = performance.now();
+      accountsOffset = offset;
+      delete data.accounts;
+    }
     snapshot = data;
     received = performance.now();
     $('#auth').hidden = true;
@@ -283,7 +298,7 @@
       const tr = rows.get(r.id) || makeRow(r.id);
       if (body.children[i] !== tr) body.insertBefore(tr, body.children[i] || null);
       const signature = JSON.stringify(r);
-      if (tr.signature !== signature) { fill(tr, r); tr.signature = signature; }
+      if (refreshAccounts || tr.signature !== signature) { fill(tr, r); tr.signature = signature; }
     });
     highlight();
     syncDetailNav();
@@ -344,8 +359,17 @@
     const route = node('dl', null, 'kv-list');
     addRow(route, '实际模型', d.model, true);
     addRow(route, '协议', d.protocol, true);
-    addRow(route, '供应商', d.provider);
-    addRow(route, '账号', d.account, true);
+    const info = accounts.get(d.account);
+    const name = accountName(info);
+    const authType = authTypes[m?.auth_type || info?.auth_type];
+    addRow(route, '供应商', d.provider || info?.provider);
+    addRow(route, '账号', name || d.account, true);
+    if (info?.note && info.note !== name) addRow(route, '备注', info.note);
+    if (info?.label && info.label !== name && info.label !== info.note) addRow(route, '标签', info.label);
+    if (name) addRow(route, '账号索引', d.account, true);
+    if (authType) addRow(route, '认证方式', authType);
+    if (info?.status) addRow(route, '当前状态', accountStates[info.status]);
+    if (info?.priority != null) addRow(route, '当前优先级', info.priority, true);
     addRow(route, '思考强度', eff, true);
     addRow(route, '传输模式', d.stream ? '流式' : '非流式');
     routeGroup.append(route);
@@ -386,7 +410,8 @@
     const timelineGroup = node('div', null, 'detail-group timeline-box');
     const events = [[d.started_ms, '请求开始', new Date(d.started_ms).toLocaleDateString('zh-CN'), 'ev-start', null]];
     (d.attempts || []).forEach((a, i) => {
-      events.push([a.selected_ms, `选择 ${i + 1}`, `${a.model || '—'} · ${a.account || '—'}`, 'ev-select', null]);
+      const account = [accountName(accounts.get(a.account)), a.account].filter(Boolean).join(' · ');
+      events.push([a.selected_ms, `选择 ${i + 1}`, `${a.model || '—'} · ${account || '—'}`, 'ev-select', null]);
       const u = a.usage;
       if (!u) return;
       const chips = [
@@ -475,13 +500,20 @@
     // 搜索词会进入管理接口 URL，阻止意外粘贴凭据、邮箱或网址，但仍保持续期。
     const unsafeSearch = search && (search === key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
     try {
-      if (unsafeSearch) warning('请仅输入模型、供应商或脱敏账号，不要输入敏感信息。');
+      if (unsafeSearch) warning('请使用模型、供应商或账号索引搜索，不要输入邮箱或密钥。');
       if (joining || heartbeat || unsafeSearch) {
         if (joining) viewer = crypto.randomUUID().replaceAll('-', '');
         await api('watch', {viewer}, {method:joining ? 'POST' : 'PUT', signal});
         if (version !== generation || heartbeat || unsafeSearch) return;
       }
-      const data = await api('requests', {viewer, status:$('#status').value, q:search, offset, limit}, {signal});
+      const params = {viewer, status:$('#status').value, q:search, offset, limit};
+      const age = performance.now() - accountsAt;
+      const missing = snapshot?.items.some(r => r.account && !accounts.has(r.account));
+      if (joining || !accounts.size || offset !== accountsOffset || age >= 30000 || (missing && age >= 5000)) {
+        params.accounts = 1;
+        if (selected) params.detail = selected;
+      }
+      const data = await api('requests', params, {signal});
       if (version !== generation) return;
       if (!Array.isArray(data?.items)) throw new Error('列表响应无效');
       if (offset && offset >= data.total) { offset = 0; schedule(true); return; }
@@ -503,6 +535,7 @@
       }
       if (error === 410 && !joining && !readingDetail && snapshot) {
         // 休眠、断网或插件重载后重新加入；过期的心跳本身不能开启新一轮。
+        accounts.clear();
         viewer = '';
         timer = setTimeout(poll, 0, heartbeat);
         return;
@@ -562,6 +595,7 @@
     key = selected = '';
     remembered = false;
     snapshot = null;
+    accounts.clear();
     orderedIds = [];
     rows.clear(); $('tbody').replaceChildren(); $('#detail').replaceChildren();
     dialog.close();

@@ -19,7 +19,7 @@ func req(id string) Request {
 }
 
 func pick(id string) Selection {
-	return Selection{ID: id, Model: "demo-upstream", Account: "synthetic@example.invalid"}
+	return Selection{ID: id, Model: "demo-upstream", Account: "0123456789abcdef"}
 }
 
 func usage(id string) Usage {
@@ -44,7 +44,7 @@ func TestLifecycle(t *testing.T) {
 	s.After(r, pick("a"))
 	s.After(r, pick("a"))
 	first := only(t, s)
-	if first.Status != "active" || first.Metrics != nil || first.Account == "" {
+	if first.Status != "active" || first.Metrics != nil || first.Account != "0123456789abcdef" {
 		t.Fatal(first)
 	}
 	*now = now.Add(5 * time.Second)
@@ -421,5 +421,27 @@ func BenchmarkLifecycle(b *testing.B) {
 		s.Before(r)
 		s.After(r, pick(""))
 		s.Complete(r, Completion{Status: "succeeded"})
+	}
+}
+
+func TestAccountIndexes(t *testing.T) {
+	s, now := fixture()
+	const index = "fedcba9876543210"
+	for i, raw := range []string{"0123456789abcdef", index, "name@example.invalid", "sk-test-fixture"} {
+		r := req(fmt.Sprint(i))
+		s.Before(r)
+		s.After(r, Selection{Account: raw})
+		*now = now.Add(time.Second)
+	}
+	page := s.List(Query{Search: "FEDC", Limit: 1})
+	if page.Total != 1 || page.Items[0].Account != index {
+		t.Fatal("不能按原始账号索引搜索")
+	}
+	if got := s.AccountIndexes(page.Items, ""); len(got) != 1 || !got[index] {
+		t.Fatal("目录查询超出本页")
+	}
+	all := s.List(Query{})
+	if got := s.AccountIndexes(all.Items, ""); len(got) != 2 || all.Items[0].Account != "" || all.Items[1].Account != "" {
+		t.Fatal("任意字符串不能当作账号索引展示或查询")
 	}
 }

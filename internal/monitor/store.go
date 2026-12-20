@@ -36,14 +36,15 @@ type Completion struct {
 }
 
 type Usage struct {
-	RequestedAt                                            time.Time
-	ID, Selection, Trace, Provider, Model, Account, Effort string
-	Failed                                                 bool
-	Input, Output, Read, Write, Reasoning                  int64
-	TTFT, Latency                                          time.Duration
+	RequestedAt                                                      time.Time
+	ID, Selection, Trace, Provider, Model, Account, AuthType, Effort string
+	Failed                                                           bool
+	Input, Output, Read, Write, Reasoning                            int64
+	TTFT, Latency                                                    time.Duration
 }
 
 type Metrics struct {
+	AuthType  string `json:"auth_type,omitempty"`
 	Input     *int64 `json:"input"`
 	Output    *int64 `json:"output"`
 	Read      *int64 `json:"cache_read"`
@@ -57,15 +58,15 @@ type Metrics struct {
 }
 
 type Attempt struct {
-	Selected                       int64    `json:"selected_ms"`
-	Account                        string   `json:"account"`
-	Model                          string   `json:"model"`
-	Provider                       string   `json:"provider"`
-	Served                         string   `json:"served_model"`
-	Reported                       *int64   `json:"reported_ms"`
-	Usage                          *Metrics `json:"usage"`
-	selection, usageID, usageTrace string
-	viaTrace, ambiguous            bool
+	Selected                                   int64    `json:"selected_ms"`
+	Account                                    string   `json:"account"`
+	Model                                      string   `json:"model"`
+	Provider                                   string   `json:"provider"`
+	Served                                     string   `json:"served_model"`
+	Reported                                   *int64   `json:"reported_ms"`
+	Usage                                      *Metrics `json:"usage"`
+	selection, accountKey, usageID, usageTrace string
+	viaTrace, ambiguous                        bool
 }
 
 type entry struct {
@@ -117,7 +118,7 @@ func New(now func() time.Time) *Store {
 	return s
 }
 
-// 同一轮监听内稳定，不公开宿主 ID，也不保留原始账号索引。
+// 同一轮监听内稳定。关联只使用内部键，与页面展示的账号信息无关。
 func (s *Store) key(kind, raw string) string {
 	if raw == "" || len(raw) > 512 {
 		return ""
@@ -128,15 +129,40 @@ func (s *Store) key(kind, raw string) string {
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
-func (s *Store) account(raw string) string {
-	if id := s.key("account", raw); id != "" {
-		return "acct-" + id[:10]
+// CPA 生成的 auth_index 为 8 字节十六进制。非标准值仍可关联，但不把任意元数据当作索引展示。
+func accountIndex(raw string) string {
+	if len(raw) == 16 {
+		if _, err := hex.DecodeString(raw); err == nil {
+			return strings.Clone(raw)
+		}
+	}
+	return ""
+}
+
+// AuthType 统一宿主目录和用量事件中的认证类型。
+func AuthType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "oauth":
+		return "oauth"
+	case "api_key", "apikey":
+		return "api_key"
 	}
 	return ""
 }
 
 var labelPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$`)
 var privatePattern = regexp.MustCompile(`(?i)(sk-|ak-|key-|gh[pousr]_|github_pat_|AIza|::|[a-f0-9]+:[a-f0-9]+:|token|secret|bearer|://|\d+\.\d+\.\d+\.\d+|[a-z0-9]{32,}|\.internal|\.local|localhost)`)
+
+var accountTextPattern = regexp.MustCompile(`^[\p{L}\p{N}\p{M} ._+()（）-]+$`)
+
+// AccountText 允许中文备注和标签，拒绝路径、地址、疑似凭据及其他自由文本。
+func AccountText(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) > 192 || !accountTextPattern.MatchString(v) || privatePattern.MatchString(v) {
+		return ""
+	}
+	return v
+}
 
 func effort(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
@@ -258,8 +284,8 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 				}
 			}
 			for _, a := range e.attempts {
-				if a.selection == "" && a.Account != "" && !a.ambiguous {
-					s.drainTracePending(e, a.Account)
+				if a.selection == "" && a.accountKey != "" && !a.ambiguous {
+					s.drainTracePending(e, a.accountKey)
 				}
 			}
 		}
@@ -366,7 +392,8 @@ func (s *Store) retire(id string) {
 }
 
 func (s *Store) After(r Request, p Selection) {
-	a := Attempt{selection: s.key("select", p.ID), Account: s.account(p.Account), Model: label(p.Model)}
+	a := Attempt{selection: s.key("select", p.ID), accountKey: s.key("account", p.Account),
+		Account: accountIndex(p.Account), Model: label(p.Model)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -385,7 +412,7 @@ func (s *Store) After(r Request, p Selection) {
 		if other, ok := s.owners[k]; ok {
 			if other == e {
 				for _, prev := range e.attempts {
-					if prev.selection == k && prev.Account == a.Account && prev.Model == a.Model {
+					if prev.selection == k && prev.accountKey == a.accountKey && prev.Model == a.Model {
 						return
 					}
 				}
@@ -406,11 +433,11 @@ func (s *Store) After(r Request, p Selection) {
 		s.dropped++
 		return
 	}
-	if k == "" && a.Account != "" {
+	if k == "" && a.accountKey != "" {
 		dup := false
 		for i := range e.attempts {
 			prev := &e.attempts[i]
-			if prev.Account == a.Account {
+			if prev.accountKey == a.accountKey {
 				dup = true
 				if prev.selection == "" {
 					if prev.viaTrace && prev.Usage != nil {
@@ -424,15 +451,15 @@ func (s *Store) After(r Request, p Selection) {
 		if dup {
 			a.ambiguous = true
 			if e.trace != "" {
-				if el := s.pending[traceAccountKey(e.trace, a.Account)]; el != nil {
+				if el := s.pending[traceAccountKey(e.trace, a.accountKey)]; el != nil {
 					s.removePending(el)
 				}
 			}
 		}
-	} else if k != "" && a.Account != "" {
+	} else if k != "" && a.accountKey != "" {
 		for i := range e.attempts {
 			prev := &e.attempts[i]
-			if prev.Account == a.Account && prev.selection == "" {
+			if prev.accountKey == a.accountKey && prev.selection == "" {
 				if prev.viaTrace && prev.Usage != nil {
 					clearAttemptUsage(prev)
 					e.incomplete = true
@@ -455,8 +482,8 @@ func (s *Store) After(r Request, p Selection) {
 				s.apply(e, w.u, w.at)
 			}
 		}
-	} else if !a.ambiguous && a.Account != "" && e.trace != "" {
-		s.drainTracePending(e, a.Account)
+	} else if !a.ambiguous && a.accountKey != "" && e.trace != "" {
+		s.drainTracePending(e, a.accountKey)
 	}
 }
 
@@ -507,7 +534,8 @@ func (s *Store) Use(u Usage) {
 		return
 	}
 	u.Trace = s.key("trace", u.Trace)
-	u.Account = s.account(u.Account)
+	u.Account = s.key("account", u.Account)
+	u.AuthType = AuthType(u.AuthType)
 	u.Model = label(u.Model)
 	u.Provider = label(u.Provider)
 	u.Effort = effort(u.Effort)
@@ -555,7 +583,7 @@ func (s *Store) applyByTrace(e *entry, u Usage, now time.Time) bool {
 	matches, idx := 0, -1
 	for i := range e.attempts {
 		a := &e.attempts[i]
-		if a.Account != u.Account {
+		if a.accountKey != u.Account {
 			continue
 		}
 		if a.selection != "" {
@@ -570,7 +598,7 @@ func (s *Store) applyByTrace(e *entry, u Usage, now time.Time) bool {
 	if matches > 1 {
 		for i := range e.attempts {
 			a := &e.attempts[i]
-			if a.Account == u.Account {
+			if a.accountKey == u.Account {
 				if a.viaTrace && a.Usage != nil {
 					clearAttemptUsage(a)
 					e.incomplete = true
@@ -611,7 +639,7 @@ func (s *Store) drainTracePending(e *entry, account string) {
 	if w.ambiguous {
 		for i := range e.attempts {
 			a := &e.attempts[i]
-			if a.Account == account && a.selection == "" {
+			if a.accountKey == account && a.selection == "" {
 				if a.viaTrace && a.Usage != nil {
 					clearAttemptUsage(a)
 				}
@@ -633,7 +661,7 @@ func (s *Store) apply(e *entry, u Usage, now time.Time) {
 		if a.selection != u.Selection || a.usageID == u.ID {
 			continue
 		}
-		if a.Account != "" && u.Account != "" && a.Account != u.Account {
+		if a.accountKey != "" && u.Account != "" && a.accountKey != u.Account {
 			return
 		}
 		if a.usageID != "" {
@@ -654,7 +682,7 @@ func (s *Store) recordUsage(a *Attempt, u Usage, now time.Time, inferred bool) {
 	a.Served = u.Model
 	a.Reported = ptr(now.UnixMilli())
 	a.viaTrace = inferred
-	m := &Metrics{Failed: u.Failed, Effort: u.Effort, Inferred: inferred}
+	m := &Metrics{AuthType: u.AuthType, Failed: u.Failed, Effort: u.Effort, Inferred: inferred}
 	a.Usage = m
 	if u.TTFT > 0 {
 		m.TTFT = ptr(u.TTFT.Milliseconds())

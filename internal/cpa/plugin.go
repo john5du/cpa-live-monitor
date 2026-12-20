@@ -55,7 +55,7 @@ func Handler(w *monitor.Watchers) wire.Handler {
 			if c.Borrow(&req) != nil {
 				return nil, wire.ErrInvalid
 			}
-			out = serve(w, req.Method, req.Path, req.Query)
+			out = serve(w, c.HostClient(), req.Method, req.Path, req.Query)
 		case pluginabi.MethodRequestInterceptBefore, pluginabi.MethodRequestInterceptAfter, pluginabi.MethodRequestComplete, pluginabi.MethodUsageHandle:
 			if s := w.Current(); s != nil {
 				observe(s, c)
@@ -83,13 +83,13 @@ type lifecycle struct {
 }
 
 type usage struct {
-	RequestedAt                     time.Time
-	RequestID, TraceID, SelectionID string
-	Provider, Model, ResponseModel  string
-	AuthIndex, ReasoningEffort      string
-	TTFT, Latency                   time.Duration
-	Failed                          bool
-	Detail                          struct{ InputTokens, OutputTokens, ReasoningTokens, CacheReadTokens, CacheCreationTokens int64 }
+	RequestedAt                          time.Time
+	RequestID, TraceID, SelectionID      string
+	Provider, Model, ResponseModel       string
+	AuthIndex, AuthType, ReasoningEffort string
+	TTFT, Latency                        time.Duration
+	Failed                               bool
+	Detail                               struct{ InputTokens, OutputTokens, ReasoningTokens, CacheReadTokens, CacheCreationTokens int64 }
 }
 
 func observe(s *monitor.Store, c *wire.Call) {
@@ -102,7 +102,7 @@ func observe(s *monitor.Store, c *wire.Call) {
 		}
 		d := u.Detail
 		s.Use(monitor.Usage{RequestedAt: u.RequestedAt, ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
-			Provider: u.Provider, Model: cmp.Or(u.ResponseModel, u.Model), Account: u.AuthIndex,
+			Provider: u.Provider, Model: cmp.Or(u.ResponseModel, u.Model), Account: u.AuthIndex, AuthType: u.AuthType,
 			Effort: u.ReasoningEffort, Failed: u.Failed, TTFT: u.TTFT, Latency: u.Latency,
 			Input: d.InputTokens, Output: d.OutputTokens,
 			Read: d.CacheReadTokens, Write: d.CacheCreationTokens, Reasoning: d.ReasoningTokens})

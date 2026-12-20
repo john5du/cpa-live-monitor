@@ -105,10 +105,34 @@ func (s *Store) Detail(id string) (Detail, bool) {
 		a.Usage = a.Usage.clone()
 		a.Reported = copyNum(a.Reported)
 		a.selection = ""
+		a.accountKey = ""
 		a.usageID = ""
 		a.usageTrace = ""
 	}
 	return d, true
+}
+
+// AccountIndexes 只查询当前页和已打开详情中的选择，包含重试。释放锁后再调用宿主。
+func (s *Store) AccountIndexes(rows []Row, detailID string) map[string]bool {
+	indexes := make(map[string]bool)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	add := func(id string) {
+		if e := s.rows[id]; e != nil {
+			for _, a := range e.attempts {
+				if a.Account != "" {
+					indexes[a.Account] = true
+				}
+			}
+		}
+	}
+	for _, r := range rows {
+		add(r.ID)
+	}
+	if detailID != "" {
+		add(detailID)
+	}
+	return indexes
 }
 
 func (s *Store) List(q Query) Page {

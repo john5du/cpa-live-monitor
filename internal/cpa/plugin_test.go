@@ -20,6 +20,11 @@ import (
 // 通过 SDK 编解码帧，覆盖名称、结构投影及借用内存的生命周期。
 func invoke(t testing.TB, h wire.Handler, method string, in, out any) {
 	t.Helper()
+	invokeHost(t, h, nil, method, in, out)
+}
+
+func invokeHost(t testing.TB, h wire.Handler, host wire.InvokeFunc, method string, in, out any) {
+	t.Helper()
 	key, ok := wire.Lookup(wire.Plugin, method)
 	if !ok {
 		t.Fatal(method)
@@ -28,7 +33,7 @@ func invoke(t testing.TB, h wire.Handler, method string, in, out any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := wire.Handle(f, nil, h)
+	reply, err := wire.Handle(f, host, h)
 	f.Expire()
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +130,9 @@ func TestObservationAndPrivacy(t *testing.T) {
 		t.Fatal("列表或用量未关联")
 	}
 	item := page.Items[0]
+	if item.Account != "" {
+		t.Fatal("不能将邮箱当作账号索引显示")
+	}
 	if item.Effort != "high" || item.Metrics == nil || *item.Input != 20 || *item.Output != 5 || *item.Read != 8 || *item.Write != 3 || *item.Reasoning != 1 || *item.TTFT != 77 || *item.Duration != 1000 {
 		t.Fatal("用量映射错误")
 	}
@@ -140,7 +148,7 @@ func TestObservationAndPrivacy(t *testing.T) {
 		if r.Path == "icon.svg" && res.Headers.Get("Content-Type") != "image/svg+xml; charset=utf-8" {
 			t.Fatal("icon.svg Content-Type 错误", res.Headers.Get("Content-Type"))
 		}
-		for _, bad := range []string{private, email, markup, "onload", "independent", "example.invalid", item.ID, item.Account} {
+		for _, bad := range []string{private, email, markup, "onload", "independent", "example.invalid", item.ID} {
 			if bytes.Contains(res.Body, []byte(bad)) {
 				t.Fatal("静态资源包含记录或非白名单信息")
 			}
