@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +33,7 @@ const (
 	viewerB    = "fedcba9876543210fedcba9876543210"
 	chat       = "/v1/chat/completions"
 	payload    = `{"model":"demo","messages":[{"role":"user","content":"synthetic"}]}`
-	reply      = `{"id":"chatcmpl-fixture","object":"chat.completion","created":1700000000,"model":"test-upstream","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"fixture"}}],"usage":{"prompt_tokens":21,"completion_tokens":4,"total_tokens":25}}`
+	reply      = `{"id":"chatcmpl-fixture","object":"chat.completion","created":1700000000,"model":"test-upstream","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"fixture"}}],"usage":{"prompt_tokens":21,"prompt_tokens_details":{"cached_tokens":14},"completion_tokens":4,"total_tokens":25}}`
 )
 
 type lab struct {
@@ -143,7 +144,10 @@ plugins:
   enabled: true
   dir: ./plugins
   configs:
-    live-monitor: {enabled: true}
+    live-monitor:
+      enabled: true
+      prices:
+        test-upstream: {input: 2, cache_read: 0.5, cache_write: 3, output: 5}
 `, port, l.admin, l.client, upstream)
 	must(os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0600))
 	cmd := exec.Command(host, "-config", "./config.yaml", "-local-model")
@@ -265,6 +269,16 @@ func TestCPA(t *testing.T) {
 		}
 	}
 	t.Log("已验证并发、5 秒挂起、同行结束及取消")
+	var slowDetail monitor.Detail
+	eventually(t, func() bool {
+		code, b := l.get(management+"detail?id="+id, l.admin)
+		return code == 200 && json.Unmarshal(b, &slowDetail) == nil && slowDetail.Metrics != nil
+	})
+	if slowDetail.CacheRate == nil || *slowDetail.CacheRate != 14.0/21 || slowDetail.Cost == nil ||
+		!slowDetail.Cost.Custom || math.Abs(slowDetail.Cost.Total-0.000041) > 1e-12 {
+		t.Fatal("未按上游模型、缓存用量和自定义价表估算费用")
+	}
+	t.Log("已验证缓存命中率、模型别名和自定义费用")
 	stream := func() {
 		code, b := l.send(context.Background(), "POST", "/v1/responses", l.client, `{"model":"demo","stream":true,"input":"hello"}`)
 		if code != 200 || !bytes.Contains(b, []byte("response.completed")) || !bytes.Contains(b, []byte("fixture")) {

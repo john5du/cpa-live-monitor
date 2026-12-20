@@ -6,10 +6,19 @@
   const dialog = $('dialog');
   const statuses = Object.fromEntries(Array.from($('#status').options, o => [o.value, o.text]));
   const limit = 50;
+  const columns = $('thead tr').cells.length;
   const fmt = new Intl.NumberFormat('zh-CN');
   const clock = new Intl.DateTimeFormat('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
   const time = ms => ms == null ? '—' : clock.format(ms);
   const number = value => value == null ? '—' : fmt.format(value);
+  const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', minimumFractionDigits:4, maximumFractionDigits:6});
+  const money = value => value == null ? '—' : value > 0 && value < 0.000001 ? '<$0.000001' : usd.format(value);
+  function percent(rate) {
+    if (rate == null) return '—';
+    if (rate > 0 && rate < 0.0005) return '<0.1%';
+    if (rate < 1 && rate >= 0.9995) return '>99.9%';
+    return `${(rate * 100).toFixed(1)}%`;
+  }
   const duration = ms => ms == null ? '—' : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms/1000).toFixed(2)} s` : `${Math.floor(ms/60000)} 分 ${Math.floor(ms/1000)%60} 秒`;
 
   function node(tag, text, css) {
@@ -113,6 +122,11 @@
   function setMetric(el, formatted) {
     el.textContent = formatted;
     el.classList.toggle('empty-val', formatted === '—');
+  }
+  function cacheRate(el, rate) {
+    setMetric(el, percent(rate));
+    if (rate == null) delete el.dataset.hit;
+    else el.dataset.hit = rate >= 0.8 ? 'high' : rate >= 0.5 ? 'mid' : 'low';
   }
   function elapsed(el, item) {
     if (item.status === 'active') {
@@ -231,13 +245,13 @@
   function makeRow(id) {
     const tr = node('tr');
     tr.tabIndex = 0;
-    for (let i = 0; i < 10; i++) tr.insertCell();
+    for (let i = 0; i < columns; i++) tr.insertCell();
     const btn = node('button');
     btn.type = 'button';
     btn.tabIndex = -1;
     btn.setAttribute('aria-label', '查看请求详情');
     btn.append($('#nextPage svg').cloneNode(true));
-    tr.cells[9].append(btn);
+    tr.lastElementChild.append(btn);
     tr.onclick = () => openDetail(id);
     tr.onkeydown = event => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -265,6 +279,8 @@
     setMetric(cells[6], number(m?.input));
     setMetric(cells[7], number(m?.output));
     setMetric(cells[8], number(m?.cache_read));
+    cacheRate(cells[9], m?.cache_rate);
+    setMetric(cells[10], money(m?.cost_usd?.total));
   }
   function render(data) {
     const refreshAccounts = !!data.accounts;
@@ -398,12 +414,31 @@
     addRow(tokens, '缓存读取', number(m?.cache_read), true);
     addRow(tokens, '缓存写入', number(m?.cache_write), true);
     addRow(tokens, '推理 Token', number(m?.reasoning), true);
+    cacheRate(addRow(tokens, '缓存命中率'), m?.cache_rate);
     tokensGroup.append(tokens);
     metricSec.append(pairGrid, tokensGroup);
 
     if (!m) metricSec.append(node('p', '尚无可唯一关联的用量，缺失字段以 — 表示。', 'notice'));
     if (m && m.inferred) metricSec.append(node('p', '已按请求追踪与账号唯一关联用量。', 'notice'));
     if (d.incomplete) metricSec.append(node('p', '部分事件缺失或无法唯一关联。', 'notice warn'));
+
+    const cost = m?.cost_usd;
+    const costSec = node('section', null, 'detail-section');
+    const costHead = node('h3', '预估成本', 'cost-head');
+    costHead.append(node('span', money(cost?.total), cost ? 'mono' : 'empty-val'));
+    costSec.append(costHead);
+    if (cost) {
+      const costs = node('dl', null, 'detail-group cost-list');
+      addRow(costs, '普通输入', money(cost.input), true);
+      addRow(costs, '缓存读取', money(cost.cache_read), true);
+      addRow(costs, '缓存写入', money(cost.cache_write), true);
+      addRow(costs, '输出', money(cost.output), true);
+      const source = cost.custom ? '自定义单价' : '标准 API 单价';
+      const scope = d.attempts?.length > 1 ? '仅计最后一次尝试。' : '';
+      costSec.append(costs, node('p', `${scope}按${source}估算文本 Token 费用（美元），非实际扣费。`, 'timeline-foot'));
+    } else if (m) {
+      costSec.append(node('p', '缺少适用的模型单价或可核算的文本用量。', 'timeline-foot'));
+    }
 
     const timelineSec = node('section', null, 'detail-section');
     timelineSec.append(node('h3', '事件时间线'));
@@ -421,6 +456,8 @@
         `输出 ${number(u.output)}`,
         `缓存读取 ${number(u.cache_read)}`
       ];
+      if (u.cache_rate != null) chips.push(`缓存率 ${percent(u.cache_rate)}`);
+      if (u.cost_usd) chips.push(`预估成本 ${money(u.cost_usd.total)}`);
       if (u.effort) chips.push(`思考强度 ${u.effort}`);
       events.push([
         a.reported_ms,
@@ -449,7 +486,7 @@
     }
     timelineGroup.append(list);
     timelineSec.append(timelineGroup, node('p', '选择记录不一定代表已发送上游请求。', 'timeline-foot'));
-    box.replaceChildren(hero, routeSec, metricSec, timelineSec);
+    box.replaceChildren(hero, routeSec, metricSec, costSec, timelineSec);
     tick();
   }
 

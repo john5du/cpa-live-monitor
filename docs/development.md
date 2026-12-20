@@ -13,6 +13,12 @@
 - [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests` 和 `detail` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
 
+## 缓存与费用口径
+
+- [CPA 适配](../internal/cpa/pricing.go)优先按执行器、其次按供应商确定计数口径。只在插件注册或重新配置时解析 `prices`，按实例原子替换只读价表。请求路径不读取配置文件，不请求价格服务。
+- [用量估算](../internal/monitor/pricing.go)随每次成功关联的用量生成。`metrics.cache_rate` 是 0 到 1 的比例；`metrics.cost_usd` 包含四项费用和 `total`，自定义价格标记 `custom: true`。无法计算时相应字段为 `null`。归一化后普通输入不含缓存读写，Gemini 的独立推理量计入输出，OpenAI 和 Claude 的输出不重复加推理。Claude 内置价区分 5 分钟和 1 小时写入。
+- 内置标准文本价格快照核对日期：2026-12-20。来源：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[模型目录](https://developers.openai.com/api/docs/models/)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing)。更新价表时核对模型快照、上下文分档和限时价格，并同步测试与日期。插件不会自动跟踪后续调价。
+
 ## 本地检查
 
 需要 Go 1.26.10+、Make、CGO 和本机 C 编译器。脚本语法检查使用 Node.js。
@@ -35,7 +41,7 @@ git diff --cached --check
 | `make package` | 重新构建并[打包](../scripts/package.sh)，另需 Bash、`zip`、`unzip` 和 Go 工具链的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。 |
 | `make integration-linux-amd64` | 仅在原生 Linux amd64 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
 
-已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
+已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、缓存率与自定义单价、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
 
 ### 浏览器回归
 

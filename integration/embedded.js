@@ -7,7 +7,8 @@ async page => {
   const viewport = page.viewportSize();
   const shell = new URL('/test-embedded', url).href;
   const account = '0123456789abcdef', email = 'very.long.synthetic.account+primary@example.invalid';
-  const row = {id:'1',account,model:'demo',status:'active',started_ms:Date.now(),attempts:[]};
+  const row = {id:'1',account,model:'demo',status:'active',started_ms:Date.now(),attempts:[],
+    metrics:{input:10000, output:100, cache_read:0, cache_rate:0, cost_usd:{input:0.01,cache_read:0,cache_write:0,output:0.001,total:0.011}}};
   const accounts = {[account]:{email, provider:'codex', auth_type:'oauth'}};
   const frame = page.frameLocator('iframe');
   const storageKey = 'cpa-live-monitor.managementKey';
@@ -58,6 +59,11 @@ async page => {
     for (const width of [1028,769,768,690,390,320]) {
       await page.setViewportSize({width,height:740});
       for (const selector of ['.brand','#theme','#logout','#fresh','#query']) await clearOfHost(selector);
+      if (await frame.locator('td:nth-child(10)').textContent() !== '0.0%' ||
+          await frame.locator('td:nth-child(11)').textContent() !== '$0.0110' ||
+          (width <= 960 && await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth))) {
+        throw new Error(`缓存率或预估成本在 ${width}px 未正常显示`);
+      }
       const text = frame.locator('.account-sub');
       if (await text.textContent() !== email || await text.evaluate(el => el.scrollWidth > el.clientWidth + 1)) {
         throw new Error(`账号邮箱在 ${width}px 被截断`);

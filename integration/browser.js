@@ -24,11 +24,16 @@ async page => {
     [last]:{provider:'codex', email, note:'主力 01', auth_type:'oauth', priority:0, status:'active'},
     [unknown]:null
   };
+  const usage = {
+    input:0, output:200, cache_read:9000, cache_write:1000, reasoning:90, cache_rate:0.9,
+    cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945}
+  };
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
-    id:String(i), status, requested_model:'demo', model:'demo', stream:true,
+    id:String(i), status, requested_model:'demo', model:i ? 'demo' : 'claude-sonnet-4-6', stream:true,
     account:i ? unknown : last, started_ms:Date.now()-5000, duration_ms:5000,
-    attempts:[first, last].map((account, j) => ({account, selected_ms:Date.now()-4000+j*100})),
-    metrics:{input:0, auth_type:i ? 'api_key' : ''}
+    attempts:[first, last].map((account, j) => ({account, selected_ms:Date.now()-4000+j*100,
+      usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
+    metrics:i ? {input:0, auth_type:'api_key'} : usage
   }));
   let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0;
   const viewers = new Set();
@@ -80,6 +85,10 @@ async page => {
       (await accountCells.first().textContent()).includes('codex · OAuth'), '未显示完整邮箱、供应商或认证方式');
     check((await accountCells.last().textContent()).includes('API Key') &&
       await accountCells.last().locator('.account-sub').textContent() === unknown, '缺少目录信息时未显示原始索引');
+    const rates = el('tbody td:nth-child(10)'), costs = el('tbody td:nth-child(11)');
+    check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
+      await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
+    check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
     await el('#toggle').click();
     const initial = requests;
     await wait(1200);
@@ -116,7 +125,11 @@ async page => {
     check(lookups === 3, '打开详情时未更新账号信息');
     const route = await el('#detail .kv-list').innerText();
     check([email, last, '主力 01', 'OAuth', '正常', '当前优先级'].every(v => route.includes(v)), '详情账号信息缺失');
+    check(await el('.metrics-grid [data-hit]').textContent() === '90.0%' &&
+      await el('.cost-head span').textContent() === '$0.00945' &&
+      (await el('.cost-list dd').allTextContents()).join() === '$0.0000,$0.0027,$0.00375,$0.0030', '详情费用拆分有误');
     const timeline = await el('#detail ol').textContent();
+    check(timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
     check([first, '备用账号', last, email].every(v => timeline.includes(v)), '切换账号时未逐次展示账号');
     mode = 'denied';
     await el('#key').waitFor({timeout:4000});

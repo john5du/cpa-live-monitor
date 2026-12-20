@@ -62,17 +62,18 @@ func (e *entry) snapshot() Row {
 }
 
 func (r *Row) detach() {
-	r.Code = copyNum(r.Code)
-	r.End = copyNum(r.End)
-	r.Duration = copyNum(r.Duration)
+	r.Code = copyValue(r.Code)
+	r.End = copyValue(r.End)
+	r.Duration = copyValue(r.Duration)
 	r.Metrics = r.Metrics.clone()
 }
 
-func copyNum(p *int64) *int64 {
+func copyValue[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
-	return ptr(*p)
+	v := *p
+	return &v
 }
 
 func (m *Metrics) clone() *Metrics {
@@ -80,13 +81,15 @@ func (m *Metrics) clone() *Metrics {
 		return nil
 	}
 	c := *m
-	c.Input = copyNum(m.Input)
-	c.Output = copyNum(m.Output)
-	c.Read = copyNum(m.Read)
-	c.Write = copyNum(m.Write)
-	c.Reasoning = copyNum(m.Reasoning)
-	c.TTFT = copyNum(m.TTFT)
-	c.Latency = copyNum(m.Latency)
+	c.Input = copyValue(m.Input)
+	c.Output = copyValue(m.Output)
+	c.Read = copyValue(m.Read)
+	c.Write = copyValue(m.Write)
+	c.Reasoning = copyValue(m.Reasoning)
+	c.CacheRate = copyValue(m.CacheRate)
+	c.Cost = copyValue(m.Cost)
+	c.TTFT = copyValue(m.TTFT)
+	c.Latency = copyValue(m.Latency)
 	return &c
 }
 
@@ -103,7 +106,7 @@ func (s *Store) Detail(id string) (Detail, bool) {
 	for i := range d.Attempts {
 		a := &d.Attempts[i]
 		a.Usage = a.Usage.clone()
-		a.Reported = copyNum(a.Reported)
+		a.Reported = copyValue(a.Reported)
 		a.selection = ""
 		a.accountKey = ""
 		a.usageID = ""

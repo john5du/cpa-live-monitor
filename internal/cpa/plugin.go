@@ -4,6 +4,7 @@ package cpa
 import (
 	"cmp"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/john5du/cpa-live-monitor"
@@ -20,10 +21,16 @@ type registration struct {
 }
 
 func Handler(w *monitor.Watchers) wire.Handler {
+	var prices atomic.Pointer[priceTable]
 	return func(c *wire.Call) (*wire.Result, error) {
 		var out any
 		switch c.Method() {
 		case pluginabi.MethodPluginRegister, pluginabi.MethodPluginReconfigure:
+			table, err := readPrices(c)
+			if err != nil {
+				return nil, err
+			}
+			prices.Store(&table)
 			out = registration{
 				Schema: pluginabi.SchemaVersion,
 				Metadata: pluginapi.Metadata{
@@ -58,7 +65,7 @@ func Handler(w *monitor.Watchers) wire.Handler {
 			out = serve(w, c.HostClient(), req.Method, req.Path, req.Query)
 		case pluginabi.MethodRequestInterceptBefore, pluginabi.MethodRequestInterceptAfter, pluginabi.MethodRequestComplete, pluginabi.MethodUsageHandle:
 			if s := w.Current(); s != nil {
-				observe(s, c)
+				observe(s, c, prices.Load())
 			}
 			// 空对象代表无修改；不使用 ReuseBody，不触发正文替换。
 			out = struct{}{}
@@ -83,16 +90,22 @@ type lifecycle struct {
 }
 
 type usage struct {
-	RequestedAt                          time.Time
-	RequestID, TraceID, SelectionID      string
-	Provider, Model, ResponseModel       string
-	AuthIndex, AuthType, ReasoningEffort string
-	TTFT, Latency                        time.Duration
-	Failed                               bool
-	Detail                               struct{ InputTokens, OutputTokens, ReasoningTokens, CacheReadTokens, CacheCreationTokens int64 }
+	RequestedAt                                  time.Time
+	RequestID, TraceID, SelectionID              string
+	Provider, ExecutorType, Model, ResponseModel string
+	AuthIndex, AuthType, ReasoningEffort         string
+	TTFT, Latency                                time.Duration
+	Failed                                       bool
+	Detail                                       struct {
+		InputTokens, OutputTokens, ReasoningTokens, TotalTokens                    int64
+		CachedTokens, CacheReadTokens, CacheCreationTokens                         int64
+		CacheCreation5mTokens, CacheCreation1hTokens                               *int64
+		ImageInputTokens, AudioInputTokens, VideoInputTokens, FileInputTokens      *int64
+		ImageOutputTokens, AudioOutputTokens, CachedImageTokens, CachedAudioTokens *int64
+	}
 }
 
-func observe(s *monitor.Store, c *wire.Call) {
+func observe(s *monitor.Store, c *wire.Call, prices *priceTable) {
 	// 观测失败不能影响请求，也不要将解码错误或宿主内容写入日志。
 	defer func() { _ = recover() }()
 	if c.Method() == pluginabi.MethodUsageHandle {
@@ -101,11 +114,25 @@ func observe(s *monitor.Store, c *wire.Call) {
 			return
 		}
 		d := u.Detail
+		model := cmp.Or(u.ResponseModel, u.Model)
+		read := d.CacheReadTokens
+		if d.CachedTokens != 0 && read == 0 && d.CacheCreationTokens == 0 {
+			// 聚合数不能区分读取和写入，避免误报零命中或按普通输入估价。
+			read = -1
+		}
+		var price *monitor.Price
+		if prices != nil {
+			price = (*prices)[model]
+		}
 		s.Use(monitor.Usage{RequestedAt: u.RequestedAt, ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
-			Provider: u.Provider, Model: cmp.Or(u.ResponseModel, u.Model), Account: u.AuthIndex, AuthType: u.AuthType,
+			Provider: u.Provider, Model: model, Account: u.AuthIndex, AuthType: u.AuthType,
 			Effort: u.ReasoningEffort, Failed: u.Failed, TTFT: u.TTFT, Latency: u.Latency,
-			Input: d.InputTokens, Output: d.OutputTokens,
-			Read: d.CacheReadTokens, Write: d.CacheCreationTokens, Reasoning: d.ReasoningTokens})
+			Input: d.InputTokens, Output: d.OutputTokens, Total: d.TotalTokens,
+			Format: tokenFormat(u.Provider, u.ExecutorType), CustomPrice: price,
+			Write5m: tokens(d.CacheCreation5mTokens), Write1h: tokens(d.CacheCreation1hTokens),
+			NonText: hasMedia(d.ImageInputTokens, d.AudioInputTokens, d.VideoInputTokens, d.FileInputTokens,
+				d.ImageOutputTokens, d.AudioOutputTokens, d.CachedImageTokens, d.CachedAudioTokens),
+			Read: read, Write: d.CacheCreationTokens, Reasoning: d.ReasoningTokens})
 		return
 	}
 	var v lifecycle

@@ -41,20 +41,26 @@ type Usage struct {
 	Failed                                                           bool
 	Input, Output, Read, Write, Reasoning                            int64
 	TTFT, Latency                                                    time.Duration
+	Format                                                           TokenFormat
+	Total, Write5m, Write1h                                          int64
+	NonText                                                          bool
+	CustomPrice                                                      *Price
 }
 
 type Metrics struct {
-	AuthType  string `json:"auth_type,omitempty"`
-	Input     *int64 `json:"input"`
-	Output    *int64 `json:"output"`
-	Read      *int64 `json:"cache_read"`
-	Write     *int64 `json:"cache_write"`
-	Reasoning *int64 `json:"reasoning"`
-	TTFT      *int64 `json:"ttft_ms"`
-	Latency   *int64 `json:"latency_ms"`
-	Effort    string `json:"effort"`
-	Failed    bool   `json:"failed"`
-	Inferred  bool   `json:"inferred,omitempty"`
+	AuthType  string   `json:"auth_type,omitempty"`
+	Input     *int64   `json:"input"`
+	Output    *int64   `json:"output"`
+	Read      *int64   `json:"cache_read"`
+	Write     *int64   `json:"cache_write"`
+	Reasoning *int64   `json:"reasoning"`
+	CacheRate *float64 `json:"cache_rate"`
+	Cost      *Cost    `json:"cost_usd"`
+	TTFT      *int64   `json:"ttft_ms"`
+	Latency   *int64   `json:"latency_ms"`
+	Effort    string   `json:"effort"`
+	Failed    bool     `json:"failed"`
+	Inferred  bool     `json:"inferred,omitempty"`
 }
 
 type Attempt struct {
@@ -697,6 +703,7 @@ func (s *Store) recordUsage(a *Attempt, u Usage, now time.Time, inferred bool) {
 		m.Read = count(u.Read)
 		m.Write = count(u.Write)
 		m.Reasoning = count(u.Reasoning)
+		m.CacheRate, m.Cost = u.estimate()
 	}
 }
 
