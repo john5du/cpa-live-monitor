@@ -54,6 +54,7 @@ func (e *entry) snapshot() Row {
 		if a.Usage != nil && !(a.Usage.Failed && e.status == "succeeded") {
 			r.Model = cmp.Or(a.Served, a.Model)
 			r.Provider = a.Provider
+			r.Effort = cmp.Or(a.Usage.Effort, e.effort)
 			r.Metrics = a.Usage
 		}
 	}

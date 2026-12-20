@@ -64,6 +64,25 @@
     const tone = code >= 200 && code < 300 ? 'code-ok' : code >= 400 && code < 500 ? 'code-warn' : code >= 500 ? 'code-err' : '';
     return node('span', prefix + code, tone ? `code ${tone}` : 'code');
   }
+  function effortBadge(level) {
+    if (!level) return null;
+    const tone = level === 'xhigh' || level === 'max' ? ' effort-max' : level === 'high' || level === 'medium' ? ' effort-high' : '';
+    const el = node('span', level, 'effort' + tone);
+    el.title = `思考强度: ${level}`;
+    return el;
+  }
+  function modelCell(cell, requested, actual, eff) {
+    const head = node('div', null, 'model-head');
+    head.append(requested ? node('strong', requested, 'mono') : node('span', '—', 'empty-val'));
+    const tag = effortBadge(eff);
+    if (tag) head.append(tag);
+    cell.replaceChildren(head);
+    const rewritten = actual && actual !== requested ? '→ ' + actual : '';
+    if (rewritten) {
+      cell.append(node('span', rewritten, 'sub mono'));
+    }
+    cell.title = [requested, eff ? `思考强度: ${eff}` : '', rewritten].filter(Boolean).join(' ');
+  }
   function pair(cell, main, secondary, opts = {}) {
     const primary = main
       ? node('strong', main, opts.mono ? 'mono' : '')
@@ -116,7 +135,7 @@
     tr.className = r.status === 'active' ? 'live' : '';
     cells[0].textContent = time(r.started_ms);
     cells[0].title = new Date(r.started_ms).toLocaleString('zh-CN');
-    pair(cells[1], r.requested_model, r.model && r.model !== r.requested_model ? '→ ' + r.model : '', {mono:true, secondaryClass:'sub mono'});
+    modelCell(cells[1], r.requested_model, r.model, m?.effort || r.effort);
     pair(cells[2], r.provider, r.account, {secondaryClass:'sub mono account-sub'});
     cells[3].replaceChildren(badge(r));
     if (r.code != null) cells[3].append(codeBadge(r.code));
@@ -183,7 +202,12 @@
     const head = node('div', null, 'summary');
     head.append(badge(d));
     if (d.code != null) head.append(codeBadge(d.code, 'HTTP '));
-    hero.append(head, node('h2', d.requested_model || '—', 'mono'));
+    const eff = m?.effort || d.effort;
+    const modelWrap = node('div', null, 'detail-model');
+    modelWrap.append(node('h2', d.requested_model || '—', 'mono'));
+    const effTag = effortBadge(eff);
+    if (effTag) modelWrap.append(effTag);
+    hero.append(head, modelWrap);
     if (d.model && d.model !== d.requested_model) {
       hero.append(node('p', `→ ${d.model}`, 'detail-rewrite mono'));
     }
@@ -203,7 +227,7 @@
     addField(route, '协议', d.protocol, true);
     addField(route, '供应商', d.provider);
     addField(route, '账号', d.account, true);
-    addField(route, '推理强度', m?.effort || d.effort, true);
+    addField(route, '思考强度', eff, true);
     addField(route, '传输模式', d.stream ? '流式' : '非流式');
     routeSec.append(route);
 
@@ -232,6 +256,7 @@
     metricSec.append(pairGrid, tokens);
 
     if (!m) metricSec.append(node('p', '尚无可唯一关联的用量，缺失字段以 — 表示。', 'notice'));
+    if (m && m.inferred) metricSec.append(node('p', '已按请求追踪与账号唯一关联用量。', 'notice'));
     if (d.incomplete) metricSec.append(node('p', '部分事件缺失或无法唯一关联。', 'notice warn'));
 
     const timelineSec = node('section', null, 'detail-section');
@@ -248,6 +273,7 @@
         `输出 ${number(u.output)}`,
         `缓存读取 ${number(u.cache_read)}`
       ];
+      if (u.effort) chips.push(`思考强度 ${u.effort}`);
       events.push([
         a.reported_ms,
         `用量 ${i + 1} · ${u.failed ? '尝试失败' : '已上报'}`,

@@ -137,3 +137,62 @@ func TestInvalidObservationPassesThrough(t *testing.T) {
 		t.Fatal("解码失败没有原样放行")
 	}
 }
+
+func TestTraceFallbackWithoutSelectionID(t *testing.T) {
+	start := time.Unix(1700000000, 0)
+	s := monitor.New(func() time.Time { return start })
+	h := Handler(s)
+	const private = "sk-synthetic-default-scheduler"
+	const email = "default@example.invalid"
+	req := pluginapi.RequestInterceptRequest{
+		RequestID: "life-default", TraceID: "trace-default",
+		Model: "alias", RequestedModel: "alias", SourceFormat: "openai-response", Stream: true,
+		Metadata: map[string]any{"selected_auth_index": email, "reasoning_effort": "high", "raw": private},
+	}
+	var out pluginapi.RequestInterceptResponse
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, req, &out)
+	req.Model = "upstream-model"
+	invoke(t, h, pluginabi.MethodRequestInterceptAfter, req, &out)
+	invoke(t, h, pluginabi.MethodRequestComplete, pluginapi.RequestCompletion{
+		RequestID: "life-default", TraceID: "trace-default", Outcome: pluginapi.RequestCompletionSucceeded,
+		StartedAt: start, CompletedAt: start.Add(2 * time.Second), StatusCode: 200,
+	}, nil)
+	invoke(t, h, pluginabi.MethodUsageHandle, pluginapi.UsageRecord{
+		RequestID: "usage-independent", TraceID: "trace-default",
+		Provider: "codex", ResponseModel: "served-model", AuthIndex: email, APIKey: private,
+		ReasoningEffort: "xhigh", TTFT: 64 * time.Millisecond,
+		Detail: pluginapi.UsageDetail{InputTokens: 30, OutputTokens: 12, CacheReadTokens: 16},
+	}, nil)
+	read := func(path string, q url.Values) []byte {
+		t.Helper()
+		var res pluginapi.ManagementResponse
+		invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "GET", Path: path, Query: q}, &res)
+		if res.StatusCode != 200 {
+			t.Fatalf("%s status=%d", path, res.StatusCode)
+		}
+		for _, bad := range []string{private, email, "usage-independent"} {
+			if bytes.Contains(res.Body, []byte(bad)) {
+				t.Fatalf("响应泄露 %s", bad)
+			}
+		}
+		return res.Body
+	}
+	var page monitor.Page
+	if json.Unmarshal(read(api+"requests", nil), &page) != nil || page.Total != 1 {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+	item := page.Items[0]
+	if item.Provider != "codex" || item.Model != "served-model" || item.Effort != "xhigh" {
+		t.Fatalf("unexpected item metadata: %+v", item)
+	}
+	if item.Metrics == nil || !item.Inferred || *item.TTFT != 64 || *item.Input != 30 || *item.Output != 12 || *item.Read != 16 {
+		t.Fatalf("unexpected item metrics: %+v", item.Metrics)
+	}
+	var d monitor.Detail
+	if json.Unmarshal(read(api+"detail", url.Values{"id": {item.ID}}), &d) != nil {
+		t.Fatal("failed to decode detail")
+	}
+	if d.Metrics == nil || !d.Inferred || len(d.Attempts) != 1 || d.Attempts[0].Usage == nil || !d.Attempts[0].Usage.Inferred || d.Attempts[0].Usage.Effort != "xhigh" {
+		t.Fatalf("unexpected detail: %+v", d)
+	}
+}

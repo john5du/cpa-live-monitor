@@ -261,6 +261,138 @@ func TestLateTraceAndSnapshotIsolation(t *testing.T) {
 	}
 }
 
+func TestTraceFallbackAndEffort(t *testing.T) {
+	t.Run("unique trace and account", func(t *testing.T) {
+		s, now := fixture()
+		r := Request{ID: "req-1", Trace: "trace-1", Requested: "demo", Protocol: "openai", Stream: true, Effort: " HIGH "}
+		s.Before(r)
+		s.After(r, Selection{Model: "demo-upstream", Account: "acct-a"})
+		if row := only(t, s); row.Effort != "high" || row.Metrics != nil {
+			t.Fatalf("unexpected active row: %+v", row)
+		}
+		*now = now.Add(2 * time.Second)
+		s.Complete(r, Completion{"succeeded", 200, now.Add(-2 * time.Second), *now})
+		s.Use(Usage{
+			ID: "u-1", Trace: "trace-1", Provider: "mock", Model: "served-model",
+			Account: "acct-a", Effort: "XHIGH", TTFT: 45 * time.Millisecond,
+			Input: 100, Output: 25, Read: 40,
+		})
+		row := only(t, s)
+		if row.Provider != "mock" || row.Model != "served-model" || row.Effort != "xhigh" {
+			t.Fatalf("unexpected row metadata: %+v", row)
+		}
+		if row.Metrics == nil || !row.Inferred || *row.TTFT != 45 || *row.Input != 100 || *row.Output != 25 || *row.Read != 40 {
+			t.Fatalf("unexpected metrics: %+v", row.Metrics)
+		}
+		d, ok := s.Detail(row.ID)
+		if !ok || d.Attempts[0].Usage == nil || !d.Attempts[0].Usage.Inferred || d.Attempts[0].Usage.Effort != "xhigh" {
+			t.Fatalf("unexpected detail: %+v", d)
+		}
+	})
+
+	t.Run("failover to different accounts", func(t *testing.T) {
+		s, now := fixture()
+		r := Request{ID: "req-retry", Trace: "trace-retry", Requested: "demo", Protocol: "openai"}
+		s.Before(r)
+		s.After(r, Selection{Model: "demo-a", Account: "acct-a"})
+		s.Use(Usage{ID: "u-fail", Trace: "trace-retry", Provider: "p-a", Account: "acct-a", Failed: true, Input: 10})
+		s.After(r, Selection{Model: "demo-b", Account: "acct-b"})
+		s.Use(Usage{ID: "u-ok", Trace: "trace-retry", Provider: "p-b", Model: "served-b", Account: "acct-b", Effort: "medium", TTFT: 33 * time.Millisecond, Input: 12, Output: 6})
+		s.Complete(r, Completion{"succeeded", 200, *now, *now})
+		row := only(t, s)
+		if row.Provider != "p-b" || row.Model != "served-b" || row.Effort != "medium" || row.Metrics == nil || !row.Inferred || *row.Output != 6 {
+			t.Fatalf("unexpected retry row: %+v", row)
+		}
+		d, _ := s.Detail(row.ID)
+		if len(d.Attempts) != 2 || d.Attempts[0].Usage == nil || !d.Attempts[0].Usage.Failed || d.Attempts[1].Usage == nil || d.Attempts[1].Usage.Failed {
+			t.Fatalf("unexpected retry attempts: %+v", d.Attempts)
+		}
+	})
+
+	t.Run("out of order usage and late trace", func(t *testing.T) {
+		s, now := fixture()
+		s.Use(Usage{ID: "u-early", Trace: "trace-early", Provider: "p", Account: "acct-a", Input: 5, Output: 2, TTFT: 10 * time.Millisecond})
+		if s.List(Query{}).Total != 0 {
+			t.Fatal("phantom row")
+		}
+		r := Request{ID: "req-early", Trace: "trace-early", Requested: "demo"}
+		s.After(r, Selection{Model: "demo-upstream", Account: "acct-a"})
+		if row := only(t, s); row.Metrics == nil || !row.Inferred || *row.Input != 5 {
+			t.Fatalf("early usage not attached: %+v", row)
+		}
+
+		s, now = fixture()
+		s.Use(Usage{ID: "u-late-trace", Trace: "trace-late", Provider: "p", Account: "acct-b", Input: 7, Output: 3})
+		noTrace := Request{ID: "req-late-trace", Requested: "demo"}
+		s.After(noTrace, Selection{Model: "demo-upstream", Account: "acct-b"})
+		if only(t, s).Metrics != nil {
+			t.Fatal("attached before trace arrived")
+		}
+		noTrace.Trace = "trace-late"
+		s.Complete(noTrace, Completion{"succeeded", 200, *now, *now})
+		if row := only(t, s); row.Metrics == nil || !row.Inferred || *row.Input != 7 {
+			t.Fatalf("late trace did not attach usage: %+v", row)
+		}
+	})
+
+	t.Run("duplicate account in same request", func(t *testing.T) {
+		s, _ := fixture()
+		r := Request{ID: "req-dup-acct", Trace: "trace-dup", Requested: "demo"}
+		s.After(r, Selection{Model: "demo", Account: "acct-a"})
+		s.Use(Usage{ID: "u-1", Trace: "trace-dup", Provider: "p", Account: "acct-a", Input: 10})
+		if only(t, s).Metrics == nil {
+			t.Fatal("expected initial attachment")
+		}
+		s.After(r, Selection{Model: "demo", Account: "acct-a"})
+		s.Use(Usage{ID: "u-2", Trace: "trace-dup", Provider: "p", Account: "acct-a", Input: 20})
+		row := only(t, s)
+		if row.Metrics != nil || !row.Incomplete {
+			t.Fatalf("expected revocation on duplicate account: %+v", row)
+		}
+	})
+
+	t.Run("shared trace revokes fallback without affecting selection id", func(t *testing.T) {
+		s, _ := fixture()
+		r1 := Request{ID: "ws-1", Trace: "shared-ws", Requested: "demo"}
+		r2 := Request{ID: "ws-2", Trace: "shared-ws", Requested: "demo"}
+		s.After(r1, Selection{Model: "demo", Account: "acct-a"})
+		s.Use(Usage{ID: "u-ws-1", Trace: "shared-ws", Provider: "p", Account: "acct-a", Input: 10})
+		s.After(r2, Selection{Model: "demo", Account: "acct-b"})
+		s.Use(Usage{ID: "u-ws-2", Trace: "shared-ws", Provider: "p", Account: "acct-b", Input: 20})
+		for _, item := range s.List(Query{}).Items {
+			if item.Metrics != nil {
+				t.Fatalf("shared trace must not infer usage: %+v", item)
+			}
+		}
+
+		// 带 SelectionID 的共享 Trace 请求不受影响。
+		s, _ = fixture()
+		e1 := Request{ID: "sel-1", Trace: "shared-sel", Requested: "demo"}
+		e2 := Request{ID: "sel-2", Trace: "shared-sel", Requested: "demo"}
+		s.After(e1, Selection{ID: "s1", Model: "demo", Account: "acct-a"})
+		s.After(e2, Selection{ID: "s2", Model: "demo", Account: "acct-a"})
+		s.Use(Usage{ID: "u-s1", Selection: "s1", Trace: "shared-sel", Provider: "p", Account: "acct-a", Input: 11})
+		s.Use(Usage{ID: "u-s2", Selection: "s2", Trace: "shared-sel", Provider: "p", Account: "acct-a", Input: 22})
+		for _, item := range s.List(Query{}).Items {
+			if item.Metrics == nil || item.Inferred {
+				t.Fatalf("exact selection should remain attached: %+v", item)
+			}
+		}
+	})
+
+	t.Run("second usage for same trace and account revokes", func(t *testing.T) {
+		s, _ := fixture()
+		r := Request{ID: "req-two-u", Trace: "trace-two-u", Requested: "demo"}
+		s.After(r, Selection{Model: "demo", Account: "acct-a"})
+		s.Use(Usage{ID: "u-1", Trace: "trace-two-u", Provider: "p", Account: "acct-a", Input: 10})
+		s.Use(Usage{ID: "u-2", Trace: "trace-two-u", Provider: "p", Account: "acct-a", Input: 20})
+		row := only(t, s)
+		if row.Metrics != nil || !row.Incomplete {
+			t.Fatalf("expected revocation on conflicting fallback usage: %+v", row)
+		}
+	})
+}
+
 func BenchmarkLifecycle(b *testing.B) {
 	s, _ := fixture()
 	b.ReportAllocs()

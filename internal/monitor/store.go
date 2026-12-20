@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -51,6 +52,7 @@ type Metrics struct {
 	Latency   *int64 `json:"latency_ms"`
 	Effort    string `json:"effort"`
 	Failed    bool   `json:"failed"`
+	Inferred  bool   `json:"inferred,omitempty"`
 }
 
 type Attempt struct {
@@ -62,6 +64,7 @@ type Attempt struct {
 	Reported                       *int64   `json:"reported_ms"`
 	Usage                          *Metrics `json:"usage"`
 	selection, usageID, usageTrace string
+	viaTrace, ambiguous            bool
 }
 
 type entry struct {
@@ -74,9 +77,16 @@ type entry struct {
 }
 
 type pending struct {
+	key       string
 	u         Usage
 	at        time.Time
 	ambiguous bool
+}
+
+type traceSlot struct {
+	owner    *entry
+	refs     int
+	poisoned bool
 }
 
 type Store struct {
@@ -86,6 +96,7 @@ type Store struct {
 	rows         map[string]*entry
 	active, done list.List
 	owners       map[string]*entry // nil 表示选择 ID 冲突，禁止关联。
+	traces       map[string]*traceSlot
 	pending      map[string]*list.Element
 	waiting      list.List
 	retired      map[string]bool
@@ -97,7 +108,8 @@ type Store struct {
 func New(now func() time.Time) *Store {
 	s := &Store{
 		now: now, rows: make(map[string]*entry), owners: make(map[string]*entry),
-		pending: make(map[string]*list.Element), retired: make(map[string]bool),
+		traces: make(map[string]*traceSlot), pending: make(map[string]*list.Element),
+		retired: make(map[string]bool),
 	}
 	rand.Read(s.salt[:])
 	return s
@@ -125,9 +137,9 @@ var labelPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$`)
 var privatePattern = regexp.MustCompile(`(?i)(sk-|ak-|key-|gh[pousr]_|github_pat_|AIza|::|[a-f0-9]+:[a-f0-9]+:|token|secret|bearer|://|\d+\.\d+\.\d+\.\d+|[a-z0-9]{32,}|\.internal|\.local|localhost)`)
 
 func effort(v string) string {
-	switch v {
+	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "adaptive":
-		return v
+		return strings.ToLower(strings.TrimSpace(v))
 	}
 	return ""
 }
@@ -159,8 +171,68 @@ func (s *Store) expire(now time.Time) {
 }
 
 func (s *Store) removePending(el *list.Element) {
-	delete(s.pending, el.Value.(*pending).u.Selection)
+	delete(s.pending, el.Value.(*pending).key)
 	s.waiting.Remove(el)
+}
+
+func traceAccountKey(trace, account string) string {
+	return trace + "|" + account
+}
+
+func (s *Store) registerTrace(e *entry, t string) {
+	if t == "" {
+		return
+	}
+	if slot := s.traces[t]; slot != nil {
+		slot.refs++
+		if slot.owner != e {
+			if slot.owner != nil {
+				invalidateTrace(slot.owner)
+			}
+			slot.owner = nil
+			slot.poisoned = true
+		}
+		return
+	}
+	slot := &traceSlot{owner: e, refs: 1}
+	if s.retired[t] {
+		slot.owner = nil
+		slot.poisoned = true
+	}
+	s.traces[t] = slot
+}
+
+func (s *Store) releaseTrace(old *entry) {
+	if old.trace == "" {
+		return
+	}
+	slot := s.traces[old.trace]
+	if slot == nil {
+		return
+	}
+	slot.refs--
+	if slot.owner == old {
+		slot.owner = nil
+	}
+	if slot.refs <= 0 {
+		delete(s.traces, old.trace)
+		s.retire(old.trace)
+	}
+}
+
+func (s *Store) enqueuePending(key string, u Usage, now time.Time) {
+	if el := s.pending[key]; el != nil {
+		w := el.Value.(*pending)
+		if w.u.ID != u.ID {
+			w.ambiguous = true
+		}
+		return
+	}
+	if len(s.pending) >= maxPending {
+		s.removePending(s.waiting.Front())
+		s.dropped++
+	}
+	s.pending[key] = s.waiting.PushBack(&pending{key: key, u: u, at: now})
 }
 
 func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
@@ -175,11 +247,17 @@ func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
 		}
 		if e.trace == "" && r.Trace != "" {
 			e.trace = s.key("trace", r.Trace)
+			s.registerTrace(e, e.trace)
 			// 选择先到、终态才有 trace 时，撤销已经冲突的用量。
 			for _, a := range e.attempts {
 				if a.usageTrace != "" && a.usageTrace != e.trace {
 					invalidate(e, a.selection)
 					s.owners[a.selection] = nil
+				}
+			}
+			for _, a := range e.attempts {
+				if a.selection == "" && a.Account != "" && !a.ambiguous {
+					s.drainTracePending(e, a.Account)
 				}
 			}
 		}
@@ -193,6 +271,7 @@ func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
 		id: id, trace: s.key("trace", r.Trace), requested: label(r.Requested), protocol: label(r.Protocol),
 		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort),
 	}
+	s.registerTrace(e, e.trace)
 	s.rows[id] = e
 	if !terminal {
 		e.active = s.active.PushBack(e)
@@ -258,6 +337,7 @@ func (s *Store) finish(e *entry, c Completion) {
 	old := s.done.Remove(s.done.Front()).(*entry)
 	delete(s.rows, old.id)
 	s.retire(old.id)
+	s.releaseTrace(old)
 	for _, a := range old.attempts {
 		if a.selection != "" {
 			delete(s.owners, a.selection)
@@ -318,8 +398,44 @@ func (s *Store) After(r Request, p Selection) {
 	if len(e.attempts) >= maxAttempts {
 		e.truncated = true
 		e.incomplete = true
+		invalidateTrace(e)
 		s.dropped++
 		return
+	}
+	if k == "" && a.Account != "" {
+		dup := false
+		for i := range e.attempts {
+			prev := &e.attempts[i]
+			if prev.Account == a.Account {
+				dup = true
+				if prev.selection == "" {
+					if prev.viaTrace && prev.Usage != nil {
+						clearAttemptUsage(prev)
+						e.incomplete = true
+					}
+					prev.ambiguous = true
+				}
+			}
+		}
+		if dup {
+			a.ambiguous = true
+			if e.trace != "" {
+				if el := s.pending[traceAccountKey(e.trace, a.Account)]; el != nil {
+					s.removePending(el)
+				}
+			}
+		}
+	} else if k != "" && a.Account != "" {
+		for i := range e.attempts {
+			prev := &e.attempts[i]
+			if prev.Account == a.Account && prev.selection == "" {
+				if prev.viaTrace && prev.Usage != nil {
+					clearAttemptUsage(prev)
+					e.incomplete = true
+				}
+				prev.ambiguous = true
+			}
+		}
 	}
 	e.truncated = false
 	e.attempts = append(e.attempts, a)
@@ -335,7 +451,17 @@ func (s *Store) After(r Request, p Selection) {
 				s.apply(e, w.u, w.at)
 			}
 		}
+	} else if !a.ambiguous && a.Account != "" && e.trace != "" {
+		s.drainTracePending(e, a.Account)
 	}
+}
+
+func clearAttemptUsage(a *Attempt) {
+	a.Usage = nil
+	a.Reported = nil
+	a.Provider = ""
+	a.Served = ""
+	a.viaTrace = false
 }
 
 func invalidate(e *entry, k string) {
@@ -343,21 +469,34 @@ func invalidate(e *entry, k string) {
 	for i := range e.attempts {
 		a := &e.attempts[i]
 		if a.selection == k {
-			a.Usage = nil
-			a.Reported = nil
-			a.Provider = ""
-			a.Served = ""
+			clearAttemptUsage(a)
+		}
+	}
+}
+
+func invalidateTrace(e *entry) {
+	for i := range e.attempts {
+		a := &e.attempts[i]
+		if a.viaTrace {
+			if a.Usage != nil {
+				clearAttemptUsage(a)
+				e.incomplete = true
+			}
+			a.ambiguous = true
 		}
 	}
 }
 
 func (s *Store) Use(u Usage) {
-	if u.Selection == "" || u.ID == "" || len(u.Trace) > 512 || len(u.Account) > 512 {
+	if u.ID == "" || len(u.Selection) > 512 || len(u.Trace) > 512 || len(u.Account) > 512 {
+		return
+	}
+	if u.Selection == "" && (u.Trace == "" || u.Account == "") {
 		return
 	}
 	u.Selection = s.key("select", u.Selection)
 	u.ID = s.key("usage", u.ID)
-	if u.Selection == "" || u.ID == "" {
+	if u.ID == "" {
 		return
 	}
 	u.Trace = s.key("trace", u.Trace)
@@ -369,29 +508,113 @@ func (s *Store) Use(u Usage) {
 	defer s.mu.Unlock()
 	now := s.now()
 	s.expire(now)
-	k := u.Selection
-	if s.retired[k] || s.retired[u.ID] {
+	if s.retired[u.ID] {
 		return
 	}
-	// 同一上报即使从不同分支重放也只处理一次。未匹配的记录由 waiting 限时清理。
-	if e, ok := s.owners[k]; ok {
-		if e != nil {
-			s.apply(e, u, now)
+	if u.Selection != "" {
+		k := u.Selection
+		if s.retired[k] {
+			return
+		}
+		// 同一上报即使从不同分支重放也只处理一次。未匹配的记录由 waiting 限时清理。
+		if e, ok := s.owners[k]; ok {
+			if e != nil {
+				s.apply(e, u, now)
+			}
+			return
+		}
+		s.enqueuePending(k, u, now)
+		return
+	}
+	if u.Trace == "" || u.Account == "" || s.retired[u.Trace] {
+		return
+	}
+	if slot := s.traces[u.Trace]; slot != nil {
+		if slot.poisoned || slot.owner == nil {
+			return
+		}
+		if !s.applyByTrace(slot.owner, u, now) && !slot.owner.truncated {
+			s.enqueuePending(traceAccountKey(u.Trace, u.Account), u, now)
 		}
 		return
 	}
-	if el := s.pending[k]; el != nil {
-		w := el.Value.(*pending)
-		if w.u.ID != u.ID {
-			w.ambiguous = true
+	s.enqueuePending(traceAccountKey(u.Trace, u.Account), u, now)
+}
+
+func (s *Store) applyByTrace(e *entry, u Usage, now time.Time) bool {
+	if s.retired[u.ID] || e.truncated {
+		return true
+	}
+	matches, idx := 0, -1
+	for i := range e.attempts {
+		a := &e.attempts[i]
+		if a.Account != u.Account {
+			continue
 		}
+		if a.selection != "" {
+			return true
+		}
+		matches++
+		idx = i
+	}
+	if matches == 0 {
+		return false
+	}
+	if matches > 1 {
+		for i := range e.attempts {
+			a := &e.attempts[i]
+			if a.Account == u.Account {
+				if a.viaTrace && a.Usage != nil {
+					clearAttemptUsage(a)
+					e.incomplete = true
+				}
+				a.ambiguous = true
+			}
+		}
+		return true
+	}
+	a := &e.attempts[idx]
+	if a.ambiguous || a.usageID == u.ID {
+		return true
+	}
+	if a.usageID != "" {
+		clearAttemptUsage(a)
+		a.ambiguous = true
+		e.incomplete = true
+		return true
+	}
+	s.recordUsage(a, u, now, true)
+	return true
+}
+
+func (s *Store) drainTracePending(e *entry, account string) {
+	if e.trace == "" || account == "" || e.truncated {
 		return
 	}
-	if len(s.pending) >= maxPending {
-		s.removePending(s.waiting.Front())
-		s.dropped++
+	el := s.pending[traceAccountKey(e.trace, account)]
+	if el == nil {
+		return
 	}
-	s.pending[k] = s.waiting.PushBack(&pending{u: u, at: now})
+	w := el.Value.(*pending)
+	s.removePending(el)
+	slot := s.traces[e.trace]
+	if slot == nil || slot.poisoned || slot.owner != e {
+		return
+	}
+	if w.ambiguous {
+		for i := range e.attempts {
+			a := &e.attempts[i]
+			if a.Account == account && a.selection == "" {
+				if a.viaTrace && a.Usage != nil {
+					clearAttemptUsage(a)
+				}
+				a.ambiguous = true
+			}
+		}
+		e.incomplete = true
+		return
+	}
+	s.applyByTrace(e, w.u, w.at)
 }
 
 func (s *Store) apply(e *entry, u Usage, now time.Time) {
@@ -411,29 +634,34 @@ func (s *Store) apply(e *entry, u Usage, now time.Time) {
 			s.owners[u.Selection] = nil
 			return
 		}
-		s.retire(u.ID)
-		a.usageID = u.ID
-		a.usageTrace = u.Trace
-		a.Provider = u.Provider
-		a.Served = u.Model
-		a.Reported = ptr(now.UnixMilli())
-		m := &Metrics{Failed: u.Failed, Effort: u.Effort}
-		a.Usage = m
-		if u.TTFT > 0 {
-			m.TTFT = ptr(u.TTFT.Milliseconds())
-		}
-		if u.Latency > 0 {
-			m.Latency = ptr(u.Latency.Milliseconds())
-		}
-		// CPA 的空 Detail 也会全为零；不能把没有报告的用量当成确定的零。
-		if u.Input > 0 || u.Output > 0 || u.Read > 0 || u.Write > 0 || u.Reasoning > 0 {
-			m.Input = count(u.Input)
-			m.Output = count(u.Output)
-			m.Read = count(u.Read)
-			m.Write = count(u.Write)
-			m.Reasoning = count(u.Reasoning)
-		}
+		s.recordUsage(a, u, now, false)
 		return
+	}
+}
+
+func (s *Store) recordUsage(a *Attempt, u Usage, now time.Time, inferred bool) {
+	s.retire(u.ID)
+	a.usageID = u.ID
+	a.usageTrace = u.Trace
+	a.Provider = u.Provider
+	a.Served = u.Model
+	a.Reported = ptr(now.UnixMilli())
+	a.viaTrace = inferred
+	m := &Metrics{Failed: u.Failed, Effort: u.Effort, Inferred: inferred}
+	a.Usage = m
+	if u.TTFT > 0 {
+		m.TTFT = ptr(u.TTFT.Milliseconds())
+	}
+	if u.Latency > 0 {
+		m.Latency = ptr(u.Latency.Milliseconds())
+	}
+	// CPA 的空 Detail 也会全为零；不能把没有报告的用量当成确定的零。
+	if u.Input > 0 || u.Output > 0 || u.Read > 0 || u.Write > 0 || u.Reasoning > 0 {
+		m.Input = count(u.Input)
+		m.Output = count(u.Output)
+		m.Read = count(u.Read)
+		m.Write = count(u.Write)
+		m.Reasoning = count(u.Reasoning)
 	}
 }
 
