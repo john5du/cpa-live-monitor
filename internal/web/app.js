@@ -581,7 +581,6 @@
       key = localStorage.getItem(storageKey) || '';
     } catch {
       $('.remember').hidden = true;
-      $('#remember-note').textContent = '本地存储不可用，密钥仅在当前页面有效。';
       return;
     }
     if (!key) return;

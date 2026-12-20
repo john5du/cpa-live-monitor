@@ -413,6 +413,7 @@ select:focus-visible, button:focus-visible, tr:focus-visible, #active:focus-visi
 }
 
 /* ── 认证 / 解锁页（对齐 CPA LoginPage 克制纸面风格） ── */
+main:has(#auth:not([hidden])) h1 { display: none; }
 #auth {
   flex: 1 1 auto;
   display: grid;
@@ -423,55 +424,22 @@ select:focus-visible, button:focus-visible, tr:focus-visible, #active:focus-visi
 
 .auth-card {
   width: min(100%, 388px);
-  padding: 28px 24px 24px;
+  padding: 24px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
 
-.auth-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
 .key {
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  margin-bottom: 14px;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-}
-.key svg { width: 20px; height: 20px; }
-
-.auth-head h2 {
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-.auth-head p {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.field { margin-top: 22px; }
-.field label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: 10px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--text-primary);
 }
-.field input {
+.field { position: relative; }
+#key {
   width: 100%;
   height: 40px;
-  padding: 0 12px;
+  padding-right: 44px;
   background: var(--bg-secondary);
-  font-size: 13.5px;
 }
 
 .auth-card button.primary {
@@ -482,22 +450,27 @@ select:focus-visible, button:focus-visible, tr:focus-visible, #active:focus-visi
 }
 
 .remember {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  font-size: 13px;
-  cursor: pointer;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
 }
 .remember input {
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
-  padding: 0;
-  accent-color: var(--primary-color);
-  cursor: inherit;
+  opacity: 0;
+  cursor: pointer;
 }
-.auth-card small {
+.remember:hover, #remember:checked + svg { color: var(--primary-color); }
+#remember:checked + svg { fill: currentColor; }
+#remember:focus-visible + svg { outline: 2px solid currentColor; outline-offset: 3px; }
+#remember-note { display: none; }
+.field:has(#remember:checked) + #remember-note {
   display: block;
   margin-top: 6px;
   font-size: 12px;

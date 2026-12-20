@@ -16,6 +16,7 @@
     <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/></symbol>
     <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="2.4" d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></symbol>
@@ -39,22 +40,17 @@
     </header>
     <section id="auth">
       <form class="panel auth-card" autocomplete="off">
-        <div class="auth-head">
-          <span class="key" aria-hidden="true"><svg><use href="#lock"/></svg></span>
-          <h2>连接管理接口</h2>
-          <p>输入当前 CPA 的管理密钥，查看实时请求日志。</p>
-        </div>
+        <label class="key" for="key"><svg aria-hidden="true"><use href="#lock"/></svg>管理密钥</label>
         <div class="field">
-          <label for="key">管理密钥</label>
-          <input id="key" type="password" required autocomplete="off" placeholder="请输入管理密钥" maxlength="2048">
+          <input id="key" type="password" required autocomplete="off" maxlength="2048">
+          <label class="remember" title="在此浏览器记住管理密钥">
+            <input id="remember" type="checkbox" autocomplete="off" aria-label="在此浏览器记住管理密钥" aria-describedby="remember-note">
+            <svg aria-hidden="true"><use href="#bookmark"/></svg>
+          </label>
         </div>
-        <label class="remember">
-          <input id="remember" type="checkbox" autocomplete="off" aria-describedby="remember-note">
-          在此浏览器记住管理密钥
-        </label>
-        <small id="remember-note">勾选后将明文保存密钥并自动连接，同源脚本可读取。退出 CPA 面板不会清除，请仅在私人设备上使用。</small>
+        <small id="remember-note">将在此浏览器明文保存密钥，退出 CPA 面板不会清除。</small>
         <p id="hint" role="alert"></p>
-        <button class="primary" type="submit">查看请求日志 <svg><use href="#next"/></svg></button>
+        <button class="primary" type="submit">进入</button>
       </form>
       <div id="restore" class="panel auth-card" hidden>
         <p id="restore-status" role="status">正在自动连接…</p>

@@ -14,6 +14,7 @@ async page => {
   const remember = async () => {
     await el('#key').fill(auth);
     await el('#remember').check();
+    check(await el('#remember-note').isVisible(), '开启记住密钥时未提示明文保存');
     await el('form button').click();
   };
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
@@ -40,6 +41,7 @@ async page => {
   });
   try {
     await page.reload();
+    check((await el('main').innerText()).trim().replace(/\s+/g, ' ') === '管理密钥 进入', '登录页文案不符合预期');
     check(!await el('#remember').isChecked(), '默认不应记住密钥');
     await el('#key').fill(auth);
     await el('form button').click();
