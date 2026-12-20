@@ -31,6 +31,7 @@ func Handler(s *monitor.Store) wire.Handler {
 					Version:          livemonitor.Version(),
 					Author:           livemonitor.Author,
 					GitHubRepository: livemonitor.Repository,
+					Logo:             livemonitor.Logo,
 				},
 				Capabilities: map[string]bool{
 					"request_interceptor":                  true,

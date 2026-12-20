@@ -12,6 +12,9 @@ var script []byte
 //go:embed style.css
 var css []byte
 
+//go:embed icon.svg
+var icon []byte
+
 func Asset(name string) ([]byte, string) {
 	switch name {
 	case "open":
@@ -20,6 +23,8 @@ func Asset(name string) ([]byte, string) {
 		return script, "text/javascript; charset=utf-8"
 	case "style.css":
 		return css, "text/css; charset=utf-8"
+	case "icon.svg":
+		return icon, "image/svg+xml; charset=utf-8"
 	}
 	return nil, ""
 }

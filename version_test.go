@@ -1,6 +1,7 @@
 package livemonitor
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"regexp"
@@ -35,8 +36,8 @@ func TestRegistry(t *testing.T) {
 	var registry struct {
 		Schema  int `json:"schema_version"`
 		Plugins []struct {
-			ID, Name, Description, Author, Repository, License string
-			Install                                            struct{ Type string }
+			ID, Name, Description, Author, Repository, Logo, License string
+			Install                                                  struct{ Type string }
 		}
 	}
 	if err := json.Unmarshal(data, &registry); err != nil {
@@ -46,8 +47,29 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("registry.json 应仅声明一个 schema 1 插件")
 	}
 	p := registry.Plugins[0]
-	if p.ID != ID || p.Name != Name || p.Author != Author || p.Repository != Repository ||
+	if p.ID != ID || p.Name != Name || p.Author != Author || p.Repository != Repository || p.Logo != Logo ||
 		strings.TrimSpace(p.Description) == "" || p.License != "MIT" || p.Install.Type != "github-release" {
 		t.Fatalf("registry.json 与插件元数据不符: %+v", p)
+	}
+}
+
+func TestIconAssets(t *testing.T) {
+	docSVG, err := os.ReadFile("docs/images/icon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	webSVG, err := os.ReadFile("internal/web/icon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docSVG) == 0 || !bytes.Contains(docSVG, []byte("<svg")) || !bytes.Equal(docSVG, webSVG) {
+		t.Fatal("docs/images/icon.svg 与 internal/web/icon.svg 应非空、包含 <svg 且字节一致")
+	}
+	png, err := os.ReadFile("docs/images/icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(png, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Fatal("docs/images/icon.png 不是有效的 PNG 文件")
 	}
 }

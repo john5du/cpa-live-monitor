@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.svg" alt="CPA Live Monitor 图标" width="76" height="76">
+
 # CPA Live Monitor
 
 **在 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 管理面板中查看实时请求日志**

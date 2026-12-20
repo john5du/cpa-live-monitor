@@ -11,6 +11,7 @@ const (
 	Name       = "CPA Live Monitor"
 	Author     = "john5du"
 	Repository = "https://github.com/john5du/cpa-live-monitor"
+	Logo       = "https://raw.githubusercontent.com/john5du/cpa-live-monitor/main/docs/images/icon.svg"
 )
 
 //go:embed VERSION

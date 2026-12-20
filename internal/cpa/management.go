@@ -25,7 +25,7 @@ type registrationRoutes struct {
 func routes() registrationRoutes {
 	return registrationRoutes{
 		Routes:    []pluginapi.ManagementRoute{{Method: "GET", Path: api + "requests"}, {Method: "GET", Path: api + "detail"}},
-		Resources: []pluginapi.ResourceRoute{{Path: "open", Menu: "实时请求"}, {Path: "app.js"}, {Path: "style.css"}},
+		Resources: []pluginapi.ResourceRoute{{Path: "open", Menu: "实时请求"}, {Path: "app.js"}, {Path: "style.css"}, {Path: "icon.svg"}},
 	}
 }
 
@@ -37,10 +37,10 @@ func serve(s *monitor.Store, method, path string, q url.Values) pluginapi.Manage
 	}
 	var data any
 	switch path {
-	case resource + "open", resource + "style.css", resource + "app.js":
+	case resource + "open", resource + "style.css", resource + "app.js", resource + "icon.svg":
 		body, mime := web.Asset(path[len(resource):])
 		h.Set("Content-Type", mime)
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 		res.Body = body
 		res.StatusCode = 200
 		return res

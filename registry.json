@@ -8,6 +8,7 @@
       "author": "john5du",
       "repository": "https://github.com/john5du/cpa-live-monitor",
       "homepage": "https://github.com/john5du/cpa-live-monitor",
+      "logo": "https://raw.githubusercontent.com/john5du/cpa-live-monitor/main/docs/images/icon.svg",
       "license": "MIT",
       "tags": ["cliproxyapi", "monitoring", "request-log"],
       "install": {

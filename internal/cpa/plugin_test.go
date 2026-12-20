@@ -51,7 +51,8 @@ func TestRegistration(t *testing.T) {
 		invoke(t, h, method, struct{}{}, &reg)
 		if reg.Schema != 16 || len(reg.Capabilities) != 6 ||
 			reg.Metadata.Name != livemonitor.Name || reg.Metadata.Version != livemonitor.Version() ||
-			reg.Metadata.Author != livemonitor.Author || reg.Metadata.GitHubRepository != livemonitor.Repository {
+			reg.Metadata.Author != livemonitor.Author || reg.Metadata.GitHubRepository != livemonitor.Repository ||
+			reg.Metadata.Logo != livemonitor.Logo {
 			t.Fatal(reg)
 		}
 		for _, name := range []string{"management_api", "request_interceptor", "request_interceptor_omit_body_before", "request_interceptor_omit_body_after", "request_lifecycle_plugin", "usage_plugin"} {
@@ -67,8 +68,13 @@ func TestRegistration(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	if len(declared.Resources) != 3 || len(declared.Routes) != 2 || declared.Resources[0].Menu != "实时请求" {
+	if len(declared.Resources) != 4 || len(declared.Routes) != 2 || declared.Resources[0].Menu != "实时请求" {
 		t.Fatal(declared)
+	}
+	for _, r := range declared.Resources[1:] {
+		if r.Menu != "" {
+			t.Fatal(r)
+		}
 	}
 	invoke(t, h, pluginabi.MethodPluginQuiesce, struct{}{}, nil)
 }
@@ -119,8 +125,21 @@ func TestObservationAndPrivacy(t *testing.T) {
 	read(api+"detail", query, 200)
 	read(api+"detail", nil, 404)
 	for _, r := range routes().Resources {
-		if body := read(resource+r.Path, query, 200); len(body) == 0 || bytes.Contains(body, []byte(item.ID)) || bytes.Contains(body, []byte(item.Account)) {
-			t.Fatal("静态资源包含记录")
+		var res pluginapi.ManagementResponse
+		invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "GET", Path: resource + r.Path, Headers: headers, Query: query}, &res)
+		if res.StatusCode != 200 || res.Headers.Get("Cache-Control") != "no-store" || !strings.Contains(res.Headers.Get("Content-Security-Policy"), "img-src 'self'") {
+			t.Fatal(r.Path, res.StatusCode, res.Headers)
+		}
+		if r.Path == "icon.svg" && res.Headers.Get("Content-Type") != "image/svg+xml; charset=utf-8" {
+			t.Fatal("icon.svg Content-Type 错误", res.Headers.Get("Content-Type"))
+		}
+		for _, bad := range []string{private, email, markup, "onload", "independent", "example.invalid", item.ID, item.Account} {
+			if bytes.Contains(res.Body, []byte(bad)) {
+				t.Fatal("静态资源包含记录或非白名单信息")
+			}
+		}
+		if len(res.Body) == 0 {
+			t.Fatal("静态资源为空", r.Path)
 		}
 	}
 	read(resource+"requests", query, 404)
