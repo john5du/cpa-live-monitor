@@ -10,32 +10,42 @@
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
-    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></symbol>
     <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
-    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></symbol>
-    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></symbol>
-    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="2.6" d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></symbol>
     <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3.5h.01"/></symbol>
   </svg>
   <main>
     <header>
-      <div class="brand"><span class="mark"><svg><use href="#pulse"/></svg></span><h1>实时请求</h1><span id="active" class="badge active" hidden></span></div>
+      <div class="brand">
+        <span class="mark"><svg><use href="#pulse"/></svg></span>
+        <h1>实时请求</h1>
+        <span id="active" class="badge active" role="button" tabindex="0" title="点击切换仅看进行中" hidden></span>
+      </div>
       <div class="actions">
-        <span id="fresh" class="muted"></span>
-        <button id="theme" title="切换深浅色" aria-label="切换深浅色"><svg><use href="#moon"/></svg></button>
-        <button id="logout" hidden title="清除凭据并锁定" aria-label="清除凭据并锁定"><svg><use href="#lock"/></svg></button>
+        <span id="fresh" class="fresh" hidden></span>
+        <button id="theme" type="button" title="切换深浅色" aria-label="切换深浅色"><svg><use href="#moon"/></svg></button>
+        <button id="logout" type="button" hidden title="清除凭据并锁定" aria-label="清除凭据并锁定"><svg><use href="#lock"/></svg></button>
       </div>
     </header>
     <section id="auth">
-      <form class="panel" autocomplete="off">
-        <span class="key"><svg><use href="#lock"/></svg></span>
-        <h2>连接管理接口</h2>
-        <p>输入当前 CPA 的管理密钥，查看实时请求日志。</p>
-        <label for="key">管理密钥</label>
-        <input id="key" type="password" required autocomplete="off" placeholder="请输入管理密钥" maxlength="2048">
+      <form class="panel auth-card" autocomplete="off">
+        <div class="auth-head">
+          <span class="key"><svg><use href="#lock"/></svg></span>
+          <h2>连接管理接口</h2>
+          <p>输入当前 CPA 的管理密钥，查看实时请求日志。</p>
+        </div>
+        <div class="field">
+          <label for="key">管理密钥</label>
+          <input id="key" type="password" required autocomplete="off" placeholder="请输入管理密钥" maxlength="2048">
+        </div>
         <p id="hint" role="alert"></p>
         <button class="primary" type="submit">查看请求日志 <svg><use href="#next"/></svg></button>
         <small>密钥仅用于当前页面，刷新或锁定后清除。</small>
@@ -43,29 +53,73 @@
     </section>
     <section id="log" class="panel" hidden>
       <div class="toolbar">
-        <label class="search"><svg><use href="#search"/></svg><input id="query" type="search" aria-label="搜索模型、供应商或账号" placeholder="搜索模型、供应商或账号" maxlength="64" autocomplete="off"></label>
-        <select id="status" aria-label="请求状态">
-          <option value="all">全部状态</option><option value="active">进行中</option><option value="succeeded">成功</option><option value="failed">失败</option><option value="rejected">被拒绝</option><option value="canceled">已取消</option><option value="unknown">未知</option>
-        </select>
+        <div class="search-group">
+          <label class="search">
+            <svg class="search-icon" aria-hidden="true"><use href="#search"/></svg>
+            <input id="query" type="search" aria-label="搜索模型、供应商或账号" placeholder="搜索模型、供应商或账号" maxlength="64" autocomplete="off">
+            <kbd class="kbd" aria-hidden="true">/</kbd>
+            <button id="clear-query" class="clear-btn" type="button" hidden aria-label="清空搜索"><svg><use href="#close"/></svg></button>
+          </label>
+          <div class="select-wrap">
+            <select id="status" aria-label="请求状态">
+              <option value="all">全部状态</option>
+              <option value="active">进行中</option>
+              <option value="succeeded">成功</option>
+              <option value="failed">失败</option>
+              <option value="rejected">被拒绝</option>
+              <option value="canceled">已取消</option>
+              <option value="unknown">未知</option>
+            </select>
+            <svg class="select-arrow" aria-hidden="true"><use href="#chevron-down"/></svg>
+          </div>
+        </div>
         <div class="actions">
-          <button id="toggle"><svg><use href="#pause"/></svg><span>暂停</span></button>
-          <button id="reload" class="primary"><svg><use href="#refresh"/></svg>刷新</button>
+          <button id="toggle" type="button"><svg><use href="#pause"/></svg><span>暂停</span></button>
+          <button id="reload" type="button"><svg><use href="#refresh"/></svg>刷新</button>
         </div>
       </div>
-      <div id="warning" role="status" hidden></div>
+      <div id="warning" class="banner" role="status" hidden><svg aria-hidden="true"><use href="#alert"/></svg><span></span></div>
       <div class="scroll">
         <table aria-label="请求日志">
-          <thead><tr><th>开始时间</th><th>模型</th><th>供应商 / 账号</th><th>状态</th><th>耗时</th><th title="首 Token 延迟">TTFT</th><th>输入</th><th>输出</th><th>缓存读取</th><th aria-label="查看详情"></th></tr></thead>
+          <thead>
+            <tr>
+              <th>开始时间</th>
+              <th>模型</th>
+              <th>供应商 / 账号</th>
+              <th>状态</th>
+              <th>耗时</th>
+              <th title="首 Token 延迟">TTFT</th>
+              <th>输入</th>
+              <th>输出</th>
+              <th>缓存读取</th>
+              <th aria-label="查看详情"></th>
+            </tr>
+          </thead>
           <tbody></tbody>
         </table>
       </div>
-      <div id="empty" hidden><svg><use href="#pulse"/></svg><strong></strong><span></span></div>
-      <footer><span id="count"></span><div class="actions"><button id="prev" aria-label="上一页"><svg><use href="#next"/></svg></button><span id="page"></span><button id="nextPage" aria-label="下一页"><svg><use href="#next"/></svg></button></div></footer>
+      <div id="empty" hidden>
+        <span class="empty-icon"><svg><use href="#pulse"/></svg></span>
+        <strong></strong>
+        <span></span>
+      </div>
+      <footer>
+        <span id="count"></span>
+        <div class="actions pager">
+          <button id="prev" type="button" aria-label="上一页"><svg><use href="#next"/></svg></button>
+          <span id="page" class="mono"></span>
+          <button id="nextPage" type="button" aria-label="下一页"><svg><use href="#next"/></svg></button>
+        </div>
+      </footer>
     </section>
   </main>
   <dialog aria-labelledby="detail-title">
-    <header><h2 id="detail-title">请求详情</h2><button id="dismiss" aria-label="关闭详情"><svg><use href="#close"/></svg></button></header>
-    <p id="detail-warning" role="status"></p><div id="detail"></div>
+    <header>
+      <h2 id="detail-title">请求详情</h2>
+      <button id="dismiss" type="button" aria-label="关闭详情"><svg><use href="#close"/></svg></button>
+    </header>
+    <p id="detail-warning" class="banner" role="status"></p>
+    <div id="detail"></div>
   </dialog>
 </body>
 </html>
