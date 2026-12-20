@@ -16,6 +16,7 @@ import (
 
 //export cliproxy_plugin_init_v2
 func cliproxy_plugin_init_v2(host, plugin unsafe.Pointer) C.int32_t {
-	return C.int32_t(native.Init(host, plugin, cpa.Handler(monitor.New(time.Now)), nil))
+	watchers := monitor.NewWatchers(time.Now)
+	return C.int32_t(native.Init(host, plugin, cpa.Handler(watchers), watchers.Close))
 }
 func main() {}

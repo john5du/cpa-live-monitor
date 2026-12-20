@@ -99,7 +99,7 @@
     applyTheme(isDark ? lastLightVariant : 'dark');
   };
 
-  let key = '', selected = '', offset = 0, paused = false;
+  let key = '', viewer = '', selected = '', offset = 0, paused = false;
   const storageKey = 'cpa-live-monitor.managementKey';
   let remembered = false;
   let snapshot, received, timer, spinTimer, controller, generation = 0;
@@ -428,6 +428,23 @@
     tick();
   }
 
+  async function api(resource, params, options) {
+    const res = await fetch('/v0/management/plugins/live-monitor/' + resource + '?' + new URLSearchParams(params), {
+      ...options, redirect:'error', cache:'no-store', credentials:'omit', mode:'same-origin',
+      headers:{Authorization:'Bearer ' + key}
+    });
+    if (!res.ok) throw res.status;
+    if (resource !== 'watch') return res.json();
+  }
+  function leave() {
+    if (!viewer) return;
+    // 独立于列表的取消信号；浏览器未送达时由服务端超时清理。
+    api('watch', {viewer}, {method:'DELETE', keepalive:true}).catch(() => {});
+    viewer = '';
+  }
+
+  const heartbeatInterval = 15000;
+
   // 整轮串行读取。切换筛选、暂停及隐藏时，既取消网络请求也使旧响应失效。
   function invalidate() {
     generation++;
@@ -436,12 +453,15 @@
   }
   function schedule(manual = false, delay = 0) {
     invalidate();
-    if (!key || document.hidden || (paused && !manual)) return;
-    timer = setTimeout(poll, delay);
+    if (!key) return;
+    // 正常轮询顺带续期；暂停或切到后台时只发轻量心跳，不读取列表或详情。
+    const heartbeat = !!snapshot && (document.hidden || (paused && !manual));
+    timer = setTimeout(poll, heartbeat ? heartbeatInterval : delay, heartbeat);
   }
-  async function poll() {
+  async function poll(heartbeat) {
     const version = generation;
     const firstRead = !snapshot;
+    const joining = !viewer;
     if (remembered && firstRead) {
       $('#restore-status').textContent = '正在自动连接…';
       $('#retry').hidden = true;
@@ -450,22 +470,18 @@
     const current = new AbortController();
     controller = current;
     const timeout = setTimeout(() => current.abort(), 10000);
-    async function get(resource, params) {
-      const res = await fetch('/v0/management/plugins/live-monitor/' + resource + '?' + new URLSearchParams(params), {
-        signal:current.signal, redirect:'error', cache:'no-store', credentials:'omit', mode:'same-origin',
-        headers:{Authorization:'Bearer ' + key}
-      });
-      if (!res.ok) throw res.status;
-      return res.json();
-    }
+    const {signal} = current;
+    const search = $('#query').value.trim();
+    // 搜索词会进入管理接口 URL，阻止意外粘贴凭据、邮箱或网址，但仍保持续期。
+    const unsafeSearch = search && (search === key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
     try {
-      const search = $('#query').value.trim();
-      // 搜索词会进入管理接口 URL，阻止意外粘贴凭据、邮箱或网址。
-      if (search && (search === key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search))) {
-        warning('请仅输入模型、供应商或脱敏账号，不要输入敏感信息。');
-        return;
+      if (unsafeSearch) warning('请仅输入模型、供应商或脱敏账号，不要输入敏感信息。');
+      if (joining || heartbeat || unsafeSearch) {
+        if (joining) viewer = crypto.randomUUID().replaceAll('-', '');
+        await api('watch', {viewer}, {method:joining ? 'POST' : 'PUT', signal});
+        if (version !== generation || heartbeat || unsafeSearch) return;
       }
-      const data = await get('requests', {status:$('#status').value, q:search, offset, limit});
+      const data = await api('requests', {viewer, status:$('#status').value, q:search, offset, limit}, {signal});
       if (version !== generation) return;
       if (!Array.isArray(data?.items)) throw new Error('列表响应无效');
       if (offset && offset >= data.total) { offset = 0; schedule(true); return; }
@@ -473,15 +489,26 @@
       if (firstRead && !remembered && $('#remember').checked) rememberKey();
       if (selected) {
         readingDetail = true;
-        const d = await get('detail', {id:selected});
+        const d = await api('detail', {id:selected}, {signal});
         if (version !== generation) return;
         $('#detail-warning').textContent = '';
         detail(d);
       }
     } catch (error) {
       if (version !== generation) return;
-      if (error === 401 || error === 403) { lock('认证失败或已失效，请重新输入管理密钥。'); return; }
+      if (error === 401 || error === 403) {
+        viewer = ''; // 不再用已被拒绝的凭据发送离开通知。
+        lock('认证失败或已失效，请重新输入管理密钥。');
+        return;
+      }
+      if (error === 410 && !joining && !readingDetail && snapshot) {
+        // 休眠、断网或插件重载后重新加入；过期的心跳本身不能开启新一轮。
+        viewer = '';
+        timer = setTimeout(poll, 0, heartbeat);
+        return;
+      }
       if (!snapshot) {
+        leave();
         if (remembered) {
           $('#restore-status').textContent = '自动连接失败，请检查网络或管理接口后重试。';
           $('#retry').hidden = false;
@@ -500,7 +527,7 @@
       }
     } finally {
       clearTimeout(timeout);
-      if (version === generation && snapshot && !paused && !document.hidden) timer = setTimeout(poll, 1000);
+      if (version === generation && snapshot && viewer) schedule(false, unsafeSearch ? heartbeatInterval : 1000);
     }
   }
   function setPaused(value) {
@@ -528,9 +555,10 @@
     syncFilterControls();
     schedule(true);
   }
-  // 离开页面只清内存。主动锁定或鉴权失败才删除本插件保存的同一把密钥。
+  // 离开页面时退订并清空页面。主动锁定或鉴权失败才删除本插件保存的同一把密钥。
   function clearPage(message = '') {
     invalidate();
+    leave();
     key = selected = '';
     remembered = false;
     snapshot = null;
@@ -688,7 +716,7 @@
     }
   });
 
-  document.addEventListener('visibilitychange', () => schedule(!snapshot));
+  document.addEventListener('visibilitychange', () => { if (snapshot) schedule(); });
   window.addEventListener('storage', event => {
     if (remembered && event.storageArea === localStorage &&
         (event.key === null || (event.key === storageKey && event.newValue !== key))) {

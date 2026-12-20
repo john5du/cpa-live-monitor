@@ -36,6 +36,7 @@ type Completion struct {
 }
 
 type Usage struct {
+	RequestedAt                                            time.Time
 	ID, Selection, Trace, Provider, Model, Account, Effort string
 	Failed                                                 bool
 	Input, Output, Read, Write, Reasoning                  int64
@@ -92,6 +93,7 @@ type traceSlot struct {
 type Store struct {
 	mu           sync.Mutex
 	now          func() time.Time
+	started      time.Time
 	salt         [32]byte
 	rows         map[string]*entry
 	active, done list.List
@@ -107,7 +109,7 @@ type Store struct {
 
 func New(now func() time.Time) *Store {
 	s := &Store{
-		now: now, rows: make(map[string]*entry), owners: make(map[string]*entry),
+		now: now, started: now(), rows: make(map[string]*entry), owners: make(map[string]*entry),
 		traces: make(map[string]*traceSlot), pending: make(map[string]*list.Element),
 		retired: make(map[string]bool),
 	}
@@ -115,7 +117,7 @@ func New(now func() time.Time) *Store {
 	return s
 }
 
-// 进程内稳定，不公开宿主 ID，也不保留原始账号索引。
+// 同一轮监听内稳定，不公开宿主 ID，也不保留原始账号索引。
 func (s *Store) key(kind, raw string) string {
 	if raw == "" || len(raw) > 512 {
 		return ""
@@ -235,7 +237,7 @@ func (s *Store) enqueuePending(key string, u Usage, now time.Time) {
 	s.pending[key] = s.waiting.PushBack(&pending{key: key, u: u, at: now})
 }
 
-func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
+func (s *Store) get(r Request, now time.Time, create bool) *entry {
 	s.expire(now)
 	id := s.key("row", r.ID)
 	if id == "" || s.retired[id] {
@@ -263,7 +265,11 @@ func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
 		}
 		return e
 	}
-	if !terminal && s.active.Len() >= maxActive {
+	// 只有本轮看到开始回调的请求才可建行，不能用迟到的选择或终态补录。
+	if !create {
+		return nil
+	}
+	if s.active.Len() >= maxActive {
 		s.dropped++
 		return nil
 	}
@@ -273,23 +279,21 @@ func (s *Store) get(r Request, now time.Time, terminal bool) *entry {
 	}
 	s.registerTrace(e, e.trace)
 	s.rows[id] = e
-	if !terminal {
-		e.active = s.active.PushBack(e)
-	}
+	e.active = s.active.PushBack(e)
 	return e
 }
 
 func (s *Store) Before(r Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.get(r, s.now(), false)
+	s.get(r, s.now(), true)
 }
 
 func (s *Store) Complete(r Request, c Completion) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	e := s.get(r, now, true)
+	e := s.get(r, now, false)
 	if e == nil {
 		return
 	}
@@ -488,6 +492,9 @@ func invalidateTrace(e *entry) {
 }
 
 func (s *Store) Use(u Usage) {
+	if !u.RequestedAt.IsZero() && u.RequestedAt.Before(s.started) {
+		return
+	}
 	if u.ID == "" || len(u.Selection) > 512 || len(u.Trace) > 512 || len(u.Account) > 512 {
 		return
 	}

@@ -20,11 +20,21 @@ async page => {
         aside {display:block;top:12px;left:12px;width:48px;height:48px}
       }
     </style><iframe src="${url.pathname}"></iframe><aside></aside><nav></nav>`}));
-  await page.route('**/v0/management/plugins/live-monitor/**', route => {
+  const viewers = new Set();
+  const management = '**/v0/management/plugins/live-monitor/**';
+  const mock = route => {
     if (route.request().headers().authorization !== 'Bearer synthetic-embedded') return route.fulfill({status:401});
-    return route.fulfill({json:new URL(route.request().url()).pathname.endsWith('/detail') ? row :
+    const {pathname:path, searchParams} = new URL(route.request().url());
+    const viewer = searchParams.get('viewer');
+    if (path.endsWith('/watch')) {
+      if (route.request().method() === 'POST') viewers.add(viewer);
+      if (route.request().method() === 'DELETE') viewers.delete(viewer);
+      return route.fulfill({status:204});
+    }
+    return route.fulfill({json:path.endsWith('/detail') ? row :
       {server_time_ms:Date.now(),active_count:1,total:1,items:[row]}});
-  });
+  };
+  await page.route(management, mock);
   async function clearOfHost(selector) {
     const box = await frame.locator(selector).boundingBox();
     if (!box) throw new Error(`${selector} 不可见`);
@@ -52,11 +62,24 @@ async page => {
       await clearOfHost('#dismiss');
       await frame.locator('#dismiss').click({timeout:2000});
     }
-    // 模拟另一页面忘记密钥，当前 iframe 应清空列表并停止轮询。
-    await page.evaluate(name => localStorage.removeItem(name), storageKey);
-    await frame.locator('#key').waitFor({timeout:3000});
+    // 同一浏览器内再打开独立页面，应生成不同的页面 ID。锁定时两页都应退出。
+    const embedded = Array.from(viewers).at(-1);
+    const other = await page.context().newPage();
+    try {
+      await other.route(management, mock);
+      await other.goto(url.href);
+      await other.locator('tbody tr').waitFor({timeout:3000});
+      const standalone = Array.from(viewers).at(-1);
+      if (!embedded || !standalone || embedded === standalone) throw new Error('多个页面复用了同一个 ID');
+      await other.locator('#logout').click();
+      await frame.locator('#key').waitFor({timeout:3000});
+      for (let i = 0; i < 30 && (viewers.has(embedded) || viewers.has(standalone)); i++) await page.waitForTimeout(50);
+      if (viewers.has(embedded) || viewers.has(standalone)) throw new Error('跨页锁定后仍在监听');
+    } finally {
+      await other.close();
+    }
     if (await frame.locator('tbody tr').count()) throw new Error('其他页面锁定后仍显示日志');
-    return '嵌入布局和自动连接通过';
+    return '嵌入布局、自动连接、多页监听和跨页锁定通过';
   } finally {
     await page.evaluate(name => localStorage.removeItem(name), storageKey);
     if (viewport) await page.setViewportSize(viewport);

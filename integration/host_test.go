@@ -28,6 +28,8 @@ import (
 const (
 	resource   = "/v0/resource/plugins/live-monitor/"
 	management = "/v0/management/plugins/live-monitor/"
+	viewerA    = "0123456789abcdef0123456789abcdef"
+	viewerB    = "fedcba9876543210fedcba9876543210"
 	chat       = "/v1/chat/completions"
 	payload    = `{"model":"demo","messages":[{"role":"user","content":"synthetic"}]}`
 	reply      = `{"id":"chatcmpl-fixture","object":"chat.completion","created":1700000000,"model":"test-upstream","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"fixture"}}],"usage":{"prompt_tokens":21,"completion_tokens":4,"total_tokens":25}}`
@@ -82,6 +84,14 @@ func (l lab) page(t *testing.T, total, active int) monitor.Page {
 		return status == 200 && json.Unmarshal(b, &p) == nil && p.Total == total && p.Active == active
 	})
 	return p
+}
+
+func (l lab) watch(t *testing.T, method, viewer, key string, expected int) {
+	t.Helper()
+	status, _ := l.send(context.Background(), method, management+"watch?viewer="+viewer, key, "")
+	if status != expected {
+		t.Fatalf("%s watch: status=%d, want %d", method, status, expected)
+	}
 }
 
 func start(t *testing.T, upstream string) lab {
@@ -211,9 +221,27 @@ func TestCPA(t *testing.T) {
 		}()
 		return ch
 	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		l.watch(t, method, viewerA, "", 401)
+	}
+	if code, _ := l.get(resource+"watch", ""); code != 404 {
+		t.Fatal("公开路由不应注册监听", code)
+	}
+	if <-run(context.Background(), "unwatched") != 200 {
+		t.Fatal("未监听时请求失败")
+	}
+	l.watch(t, "POST", viewerA, l.admin, 204)
+	l.page(t, 0, 0)
 	slow := run(context.Background(), "hang")
 	p := l.page(t, 1, 1)
 	id := p.Items[0].ID
+	l.watch(t, "POST", viewerB, l.admin, 204)
+	l.watch(t, "DELETE", viewerA, l.admin, 204)
+	l.watch(t, "PUT", viewerA, l.admin, 410)
+	l.watch(t, "PUT", viewerB, l.admin, 204)
+	if p := l.page(t, 1, 1); p.Items[0].ID != id {
+		t.Fatal("关闭一个页面后未共享原请求")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	other := run(ctx, "hang")
@@ -298,6 +326,14 @@ func TestCPA(t *testing.T) {
 		t.Fatal(code)
 	}
 	l.page(t, 8, 0)
+	l.watch(t, "DELETE", viewerB, l.admin, 204)
+	l.page(t, 0, 0)
+	l.watch(t, "POST", viewerA, l.admin, 204)
+	l.page(t, 0, 0)
+	if code, _ := l.get(management+"detail?id="+id, l.admin); code != 404 {
+		t.Fatal("重新打开后仍可查询旧详情", code)
+	}
+	t.Log("已验证按需监听、多页面共享、最后一页离开清空")
 	for _, enabled := range []bool{false, true, false} {
 		code, _ := l.send(context.Background(), "PATCH", management+"enabled", l.admin, fmt.Sprintf(`{"enabled":%t}`, enabled))
 		if code != 200 {

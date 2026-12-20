@@ -19,7 +19,7 @@ type registration struct {
 	Capabilities map[string]bool    `json:"capabilities"`
 }
 
-func Handler(s *monitor.Store) wire.Handler {
+func Handler(w *monitor.Watchers) wire.Handler {
 	return func(c *wire.Call) (*wire.Result, error) {
 		var out any
 		switch c.Method() {
@@ -43,6 +43,7 @@ func Handler(s *monitor.Store) wire.Handler {
 				},
 			}
 		case pluginabi.MethodPluginQuiesce:
+			w.Close()
 			return nil, nil
 		case pluginabi.MethodManagementRegister:
 			out = routes()
@@ -54,9 +55,11 @@ func Handler(s *monitor.Store) wire.Handler {
 			if c.Borrow(&req) != nil {
 				return nil, wire.ErrInvalid
 			}
-			out = serve(s, req.Method, req.Path, req.Query)
+			out = serve(w, req.Method, req.Path, req.Query)
 		case pluginabi.MethodRequestInterceptBefore, pluginabi.MethodRequestInterceptAfter, pluginabi.MethodRequestComplete, pluginabi.MethodUsageHandle:
-			observe(s, c)
+			if s := w.Current(); s != nil {
+				observe(s, c)
+			}
 			// 空对象代表无修改；不使用 ReuseBody，不触发正文替换。
 			out = struct{}{}
 		default:
@@ -80,6 +83,7 @@ type lifecycle struct {
 }
 
 type usage struct {
+	RequestedAt                     time.Time
 	RequestID, TraceID, SelectionID string
 	Provider, Model, ResponseModel  string
 	AuthIndex, ReasoningEffort      string
@@ -97,7 +101,7 @@ func observe(s *monitor.Store, c *wire.Call) {
 			return
 		}
 		d := u.Detail
-		s.Use(monitor.Usage{ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
+		s.Use(monitor.Usage{RequestedAt: u.RequestedAt, ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
 			Provider: u.Provider, Model: cmp.Or(u.ResponseModel, u.Model), Account: u.AuthIndex,
 			Effort: u.ReasoningEffort, Failed: u.Failed, TTFT: u.TTFT, Latency: u.Latency,
 			Input: d.InputTokens, Output: d.OutputTokens,

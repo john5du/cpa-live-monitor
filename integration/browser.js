@@ -21,11 +21,14 @@ async page => {
     id:String(i), status, requested_model:'demo', model:'demo', stream:true,
     started_ms:Date.now()-5000, duration_ms:5000, attempts:[], metrics:{input:0}
   }));
-  let mode = '', requests = 0, leaked = false;
+  let mode = '', requests = 0, leaked = false, beats = 0;
+  const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
-    requests++;
     const url = new URL(route.request().url());
+    const viewer = url.searchParams.get('viewer');
+    const watch = url.pathname.endsWith('/watch');
+    if (!watch) requests++;
     if (url.href.includes(auth)) leaked = true;
     if (mode === 'network') return route.abort();
     if (mode === 'denied' || route.request().headers().authorization !== 'Bearer ' + auth) {
@@ -33,6 +36,18 @@ async page => {
     }
     if (mode === 'forbidden') return route.fulfill({status:403,body:'{}'});
     if (url.pathname.endsWith('/detail')) return route.fulfill({json:rows[0]});
+    if (!/^[0-9a-f]{32}$/.test(viewer)) return route.fulfill({status:400});
+    if (watch) {
+      const method = route.request().method();
+      if (method === 'DELETE') viewers.delete(viewer);
+      if (method === 'POST') viewers.add(viewer);
+      if (method === 'PUT') {
+        if (!viewers.has(viewer)) return route.fulfill({status:410});
+        beats++;
+      }
+      return route.fulfill({status:204});
+    }
+    if (!viewers.has(viewer)) return route.fulfill({status:410});
     const status = url.searchParams.get('status');
     if (mode === 'slow' && status === 'succeeded') await wait(600);
     const items = rows.filter(r => (status === 'all' || r.status === status) && !url.searchParams.get('q'));
@@ -40,9 +55,11 @@ async page => {
     return route.fulfill({json:{server_time_ms:Date.now(), active_count:0, total:items.length, items}});
   });
   try {
+    await page.clock.install();
     await page.reload();
     check((await el('main').innerText()).trim().replace(/\s+/g, ' ') === '管理密钥 进入', '登录页文案不符合预期');
     check(!await el('#remember').isChecked(), '默认不应记住密钥');
+    check(!viewers.size, '未登录就开始监听');
     await el('#key').fill(auth);
     await el('form button').click();
     await el('tbody tr').first().waitFor({timeout:4000});
@@ -50,11 +67,17 @@ async page => {
     await el('#toggle').click();
     const initial = requests;
     await wait(1200);
-    check(requests === initial, '暂停时仍在轮询');
+    await page.clock.fastForward(15000);
+    await wait(300);
+    check(beats === 1 && requests === initial, '暂停时应只发心跳');
     await el('#reload').click(); await wait(300);
     check(requests === initial+1, '暂停时手动刷新异常');
     await el('#toggle').click(); await wait(300);
     check(requests === initial+2, '恢复后未立即刷新');
+    const [old] = viewers;
+    viewers.clear();
+    await el('#reload').click(); await wait(400);
+    check(viewers.size === 1 && !viewers.has(old) && requests === initial+4, '页面超时后未重新加入');
     mode = 'slow';
     await el('#status').selectOption('succeeded'); await wait(60);
     await el('#status').selectOption('canceled'); await wait(850);
@@ -94,7 +117,11 @@ async page => {
     check(await saved() && !await el('#log').isVisible(), '网络失败应保留密钥但不展示数据');
     mode = '';
     await el('#retry').click();
+    await el('#log').waitFor({timeout:3000});
+    const latest = Array.from(viewers).at(-1);
     await el('#logout').click({timeout:3000});
+    await wait(200);
+    check(!viewers.has(latest), '锁定未退出监听');
     check(!await saved(), '锁定未清除密钥');
     await page.reload();
     await el('#key').waitFor({timeout:3000});

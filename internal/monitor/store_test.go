@@ -78,6 +78,7 @@ func TestRetryAndReordering(t *testing.T) {
 	if s.List(Query{}).Total != 0 {
 		t.Fatal("phantom")
 	}
+	s.Before(r)
 	s.After(r, pick("a"))
 	s.After(r, pick("b"))
 	s.Complete(r, Completion{"succeeded", 200, *now, *now})
@@ -86,6 +87,7 @@ func TestRetryAndReordering(t *testing.T) {
 	if len(d.Attempts) != 2 || !d.Attempts[0].Usage.Failed || d.Attempts[1].Usage.Failed || d.Status != "succeeded" || *d.Output != 4 {
 		t.Fatal(d)
 	}
+	s.Before(req("two"))
 	s.Complete(req("two"), Completion{Status: "canceled"})
 	s.After(req("two"), pick("c"))
 	s.Use(usage("c"))
@@ -98,6 +100,7 @@ func TestRetryAndReordering(t *testing.T) {
 func TestAmbiguity(t *testing.T) {
 	s, _ := fixture()
 	r := req("x")
+	s.Before(r)
 	s.After(r, pick("a"))
 	wrong := usage("a")
 	wrong.Trace = "unrelated"
@@ -106,6 +109,7 @@ func TestAmbiguity(t *testing.T) {
 	if only(t, s).Metrics != nil {
 		t.Fatal("guessed usage")
 	}
+	s.Before(req("y"))
 	s.After(req("y"), pick("a"))
 	s.Use(usage("a"))
 	p := s.List(Query{})
@@ -118,8 +122,10 @@ func TestAmbiguity(t *testing.T) {
 		}
 	}
 	s, _ = fixture()
+	s.Before(r)
 	s.After(r, pick("a"))
 	s.Use(usage("a"))
+	s.Before(req("y"))
 	s.After(req("y"), pick("a"))
 	if s.List(Query{Search: "test"}).Total != 0 {
 		t.Fatal("stale attribution")
@@ -129,9 +135,11 @@ func TestAmbiguity(t *testing.T) {
 func TestRetention(t *testing.T) {
 	s, now := fixture()
 	s.Before(req("live"))
+	s.Before(req("old"))
 	s.Complete(req("old"), Completion{Status: "failed"})
 	id := s.List(Query{Status: "failed"}).Items[0].ID
 	for i := range maxDone {
+		s.Before(req(fmt.Sprint(i)))
 		s.Complete(req(fmt.Sprint(i)), Completion{Status: "rejected"})
 	}
 	s.Before(req("old"))
@@ -153,6 +161,7 @@ func TestLimitsAndSafety(t *testing.T) {
 	r.Protocol = "a@example.invalid"
 	s.Use(usage("first"))
 	*now = now.Add(time.Minute)
+	s.Before(r)
 	s.After(r, pick("first"))
 	if only(t, s).Metrics != nil {
 		t.Fatal("expired pending usage")
@@ -220,7 +229,9 @@ func TestBoundsAndLateCompletion(t *testing.T) {
 
 func TestConflictingUsage(t *testing.T) {
 	s, _ := fixture()
+	s.Before(req("one"))
 	s.After(req("one"), pick("one"))
+	s.Before(req("two"))
 	s.After(req("two"), pick("two"))
 	u := usage("one")
 	s.Use(u)
@@ -241,6 +252,7 @@ func TestLateTraceAndSnapshotIsolation(t *testing.T) {
 	s, now := fixture()
 	r := req("one")
 	r.Trace = ""
+	s.Before(r)
 	s.After(r, pick("one"))
 	s.Use(usage("one"))
 	if only(t, s).Metrics == nil {
@@ -316,6 +328,7 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 			t.Fatal("phantom row")
 		}
 		r := Request{ID: "req-early", Trace: "trace-early", Requested: "demo"}
+		s.Before(r)
 		s.After(r, Selection{Model: "demo-upstream", Account: "acct-a"})
 		if row := only(t, s); row.Metrics == nil || !row.Inferred || *row.Input != 5 {
 			t.Fatalf("early usage not attached: %+v", row)
@@ -324,6 +337,7 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 		s, now = fixture()
 		s.Use(Usage{ID: "u-late-trace", Trace: "trace-late", Provider: "p", Account: "acct-b", Input: 7, Output: 3})
 		noTrace := Request{ID: "req-late-trace", Requested: "demo"}
+		s.Before(noTrace)
 		s.After(noTrace, Selection{Model: "demo-upstream", Account: "acct-b"})
 		if only(t, s).Metrics != nil {
 			t.Fatal("attached before trace arrived")
@@ -338,6 +352,7 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 	t.Run("duplicate account in same request", func(t *testing.T) {
 		s, _ := fixture()
 		r := Request{ID: "req-dup-acct", Trace: "trace-dup", Requested: "demo"}
+		s.Before(r)
 		s.After(r, Selection{Model: "demo", Account: "acct-a"})
 		s.Use(Usage{ID: "u-1", Trace: "trace-dup", Provider: "p", Account: "acct-a", Input: 10})
 		if only(t, s).Metrics == nil {
@@ -355,8 +370,10 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 		s, _ := fixture()
 		r1 := Request{ID: "ws-1", Trace: "shared-ws", Requested: "demo"}
 		r2 := Request{ID: "ws-2", Trace: "shared-ws", Requested: "demo"}
+		s.Before(r1)
 		s.After(r1, Selection{Model: "demo", Account: "acct-a"})
 		s.Use(Usage{ID: "u-ws-1", Trace: "shared-ws", Provider: "p", Account: "acct-a", Input: 10})
+		s.Before(r2)
 		s.After(r2, Selection{Model: "demo", Account: "acct-b"})
 		s.Use(Usage{ID: "u-ws-2", Trace: "shared-ws", Provider: "p", Account: "acct-b", Input: 20})
 		for _, item := range s.List(Query{}).Items {
@@ -369,7 +386,9 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 		s, _ = fixture()
 		e1 := Request{ID: "sel-1", Trace: "shared-sel", Requested: "demo"}
 		e2 := Request{ID: "sel-2", Trace: "shared-sel", Requested: "demo"}
+		s.Before(e1)
 		s.After(e1, Selection{ID: "s1", Model: "demo", Account: "acct-a"})
+		s.Before(e2)
 		s.After(e2, Selection{ID: "s2", Model: "demo", Account: "acct-a"})
 		s.Use(Usage{ID: "u-s1", Selection: "s1", Trace: "shared-sel", Provider: "p", Account: "acct-a", Input: 11})
 		s.Use(Usage{ID: "u-s2", Selection: "s2", Trace: "shared-sel", Provider: "p", Account: "acct-a", Input: 22})
@@ -383,6 +402,7 @@ func TestTraceFallbackAndEffort(t *testing.T) {
 	t.Run("second usage for same trace and account revokes", func(t *testing.T) {
 		s, _ := fixture()
 		r := Request{ID: "req-two-u", Trace: "trace-two-u", Requested: "demo"}
+		s.Before(r)
 		s.After(r, Selection{Model: "demo", Account: "acct-a"})
 		s.Use(Usage{ID: "u-1", Trace: "trace-two-u", Provider: "p", Account: "acct-a", Input: 10})
 		s.Use(Usage{ID: "u-2", Trace: "trace-two-u", Provider: "p", Account: "acct-a", Input: 20})

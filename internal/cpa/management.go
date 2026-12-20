@@ -1,10 +1,12 @@
 package cpa
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/john5du/cpa-live-monitor"
 	"github.com/john5du/cpa-live-monitor/internal/monitor"
@@ -24,14 +26,57 @@ type registrationRoutes struct {
 
 func routes() registrationRoutes {
 	return registrationRoutes{
-		Routes:    []pluginapi.ManagementRoute{{Method: "GET", Path: api + "requests"}, {Method: "GET", Path: api + "detail"}},
+		Routes: []pluginapi.ManagementRoute{
+			{Method: "POST", Path: api + "watch"},
+			{Method: "PUT", Path: api + "watch"},
+			{Method: "DELETE", Path: api + "watch"},
+			{Method: "GET", Path: api + "requests"},
+			{Method: "GET", Path: api + "detail"},
+		},
 		Resources: []pluginapi.ResourceRoute{{Path: "open", Menu: "实时请求"}, {Path: "app.js"}, {Path: "style.css"}, {Path: "icon.svg"}},
 	}
 }
 
-func serve(s *monitor.Store, method, path string, q url.Values) pluginapi.ManagementResponse {
+// 页面 ID 只标识一次连接，不替代管理鉴权。解码为定长值，避免保留宿主借出的字符串。
+func viewerID(q url.Values) ([16]byte, bool) {
+	var id [16]byte
+	raw := q.Get("viewer")
+	if len(raw) != hex.EncodedLen(len(id)) {
+		return id, false
+	}
+	_, err := hex.Decode(id[:], []byte(raw))
+	return id, err == nil
+}
+
+func watch(w *monitor.Watchers, method string, q url.Values) int {
+	id, ok := viewerID(q)
+	if !ok {
+		return http.StatusBadRequest
+	}
+	switch method {
+	case "POST":
+		if w.Watch(id, true) == nil {
+			return http.StatusTooManyRequests
+		}
+	case "PUT":
+		if w.Watch(id, false) == nil {
+			return http.StatusGone
+		}
+	case "DELETE":
+		w.Leave(id)
+	default:
+		return http.StatusNotFound
+	}
+	return http.StatusNoContent
+}
+
+func serve(w *monitor.Watchers, method, path string, q url.Values) pluginapi.ManagementResponse {
 	h := http.Header{"Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
 	res := pluginapi.ManagementResponse{StatusCode: 404, Headers: h}
+	if path == api+"watch" {
+		res.StatusCode = watch(w, method, q)
+		return res
+	}
 	if method != "GET" {
 		return res
 	}
@@ -49,10 +94,31 @@ func serve(s *monitor.Store, method, path string, q url.Values) pluginapi.Manage
 			res.StatusCode = 400
 			return res
 		}
+		// 不带页面 ID 的管理查询只读，不会启动或延长监听。
+		var s *monitor.Store
+		if q.Has("viewer") {
+			id, ok := viewerID(q)
+			if !ok {
+				res.StatusCode = 400
+				return res
+			}
+			s = w.Watch(id, false)
+			if s == nil {
+				res.StatusCode = http.StatusGone
+				return res
+			}
+		} else if s = w.Current(); s == nil {
+			data = monitor.Page{ServerTime: time.Now().UnixMilli(), Items: []monitor.Row{}}
+			break
+		}
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		data = s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), Offset: offset, Limit: limit})
 	case api + "detail":
+		s := w.Current()
+		if s == nil {
+			return res
+		}
 		d, ok := s.Detail(q.Get("id"))
 		if !ok {
 			return res

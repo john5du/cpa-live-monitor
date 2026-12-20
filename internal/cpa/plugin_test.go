@@ -45,7 +45,7 @@ func invoke(t testing.TB, h wire.Handler, method string, in, out any) {
 }
 
 func TestRegistration(t *testing.T) {
-	h := Handler(monitor.New(time.Now))
+	h := Handler(monitor.NewWatchers(time.Now))
 	for _, method := range []string{pluginabi.MethodPluginRegister, pluginabi.MethodPluginReconfigure} {
 		var reg registration
 		invoke(t, h, method, struct{}{}, &reg)
@@ -64,11 +64,11 @@ func TestRegistration(t *testing.T) {
 	var declared registrationRoutes
 	invoke(t, h, pluginabi.MethodManagementRegister, struct{}{}, &declared)
 	for _, r := range declared.Routes {
-		if r.Menu != "" || r.Method != "GET" || !strings.HasPrefix(r.Path, api) {
+		if r.Menu != "" || !strings.HasPrefix(r.Path, api) || (r.Method != "GET" && r.Path != api+"watch") {
 			t.Fatal(r)
 		}
 	}
-	if len(declared.Resources) != 4 || len(declared.Routes) != 2 || declared.Resources[0].Menu != "实时请求" {
+	if len(declared.Resources) != 4 || len(declared.Routes) != 5 || declared.Resources[0].Menu != "实时请求" {
 		t.Fatal(declared)
 	}
 	for _, r := range declared.Resources[1:] {
@@ -79,10 +79,17 @@ func TestRegistration(t *testing.T) {
 	invoke(t, h, pluginabi.MethodPluginQuiesce, struct{}{}, nil)
 }
 
+func watching(t *testing.T, now func() time.Time) *monitor.Watchers {
+	t.Helper()
+	w := monitor.NewWatchers(now)
+	t.Cleanup(w.Close)
+	w.Watch([16]byte{1}, true)
+	return w
+}
+
 func TestObservationAndPrivacy(t *testing.T) {
 	start := time.Unix(1700000000, 0)
-	s := monitor.New(func() time.Time { return start })
-	h := Handler(s)
+	h := Handler(watching(t, func() time.Time { return start }))
 	const private = "sk-synthetic-fixture"
 	const email = "test@example.invalid"
 	const markup = "<svg onload=alert(1)>"
@@ -148,19 +155,18 @@ func TestObservationAndPrivacy(t *testing.T) {
 }
 
 func TestInvalidObservationPassesThrough(t *testing.T) {
-	s := monitor.New(time.Now)
-	h := Handler(s)
+	w := watching(t, time.Now)
+	h := Handler(w)
 	var out pluginapi.RequestInterceptResponse
 	invoke(t, h, pluginabi.MethodRequestInterceptBefore, struct{ RequestID int }{42}, &out)
-	if !reflect.DeepEqual(out, pluginapi.RequestInterceptResponse{}) || s.List(monitor.Query{}).Total != 0 {
+	if !reflect.DeepEqual(out, pluginapi.RequestInterceptResponse{}) || w.Current().List(monitor.Query{}).Total != 0 {
 		t.Fatal("解码失败没有原样放行")
 	}
 }
 
 func TestTraceFallbackWithoutSelectionID(t *testing.T) {
 	start := time.Unix(1700000000, 0)
-	s := monitor.New(func() time.Time { return start })
-	h := Handler(s)
+	h := Handler(watching(t, func() time.Time { return start }))
 	const private = "sk-synthetic-default-scheduler"
 	const email = "default@example.invalid"
 	req := pluginapi.RequestInterceptRequest{
@@ -213,5 +219,59 @@ func TestTraceFallbackWithoutSelectionID(t *testing.T) {
 	}
 	if d.Metrics == nil || !d.Inferred || len(d.Attempts) != 1 || d.Attempts[0].Usage == nil || !d.Attempts[0].Usage.Inferred || d.Attempts[0].Usage.Effort != "xhigh" {
 		t.Fatalf("unexpected detail: %+v", d)
+	}
+}
+
+func TestWatchLifecycle(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	w := monitor.NewWatchers(func() time.Time { return now })
+	defer w.Close()
+	h := Handler(w)
+	call := func(method, path string, q url.Values, status int) []byte {
+		t.Helper()
+		var out pluginapi.ManagementResponse
+		invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: method, Path: path, Query: q}, &out)
+		if out.StatusCode != status || out.Headers.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s: got %d, want %d", method, path, out.StatusCode, status)
+		}
+		return out.Body
+	}
+	viewer := url.Values{"viewer": {"00112233445566778899aabbccddeeff"}}
+	call("GET", resource+"open", nil, 200)
+	call("POST", resource+"watch", viewer, 404)
+	call("POST", api+"watch", nil, 400)
+	call("POST", api+"watch", url.Values{"viewer": {strings.Repeat("z", 32)}}, 400)
+	call("GET", api+"requests", nil, 200)
+	call("GET", api+"requests", viewer, 410)
+	call("PUT", api+"watch", viewer, 410)
+	if w.Current() != nil {
+		t.Fatal("未显式加入就开始记录")
+	}
+	var passthrough pluginapi.RequestInterceptResponse
+	req := pluginapi.RequestInterceptRequest{RequestID: "before-open", Model: "demo"}
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, req, &passthrough)
+	if !reflect.DeepEqual(passthrough, pluginapi.RequestInterceptResponse{}) {
+		t.Fatal("无人监听时改写了请求")
+	}
+	call("POST", api+"watch", viewer, 204)
+	invoke(t, h, pluginabi.MethodRequestInterceptAfter, req, nil)
+	invoke(t, h, pluginabi.MethodRequestComplete, pluginapi.RequestCompletion{RequestID: req.RequestID, Outcome: pluginapi.RequestCompletionSucceeded}, nil)
+	req.RequestID = "after-open"
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, req, nil)
+	now = now.Add(time.Minute)
+	var page monitor.Page
+	if json.Unmarshal(call("GET", api+"requests", viewer, 200), &page) != nil || page.Total != 1 || page.Active != 1 {
+		t.Fatal("补录了打开页面前的请求，或未记录新请求")
+	}
+	id := url.Values{"id": {page.Items[0].ID}}
+	now = now.Add(time.Minute)
+	call("GET", api+"detail", id, 200) // 列表轮询已续期。
+	call("DELETE", api+"watch", viewer, 204)
+	call("GET", api+"requests", viewer, 410)
+	call("GET", api+"detail", id, 404)
+	call("POST", api+"watch", viewer, 204)
+	invoke(t, h, pluginabi.MethodPluginQuiesce, struct{}{}, nil)
+	if w.Current() != nil {
+		t.Fatal("插件静默后仍在记录")
 	}
 }

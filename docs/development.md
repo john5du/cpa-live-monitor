@@ -7,9 +7,10 @@
 实现或更新适配时，先核对 [CPA 最新稳定版](https://github.com/router-for-me/CLIProxyAPI/releases/latest)，使用同一版本的公共 SDK 和测试宿主。升级时同步更新 [go.mod](../go.mod) 和 [go.sum](../go.sum)，再运行本地检查和宿主集成测试。依赖版本用于复现构建，不是用户安装 CPA 的版本要求。
 
 - [插件入口](../cmd/live-monitor/)与[回调处理](../internal/cpa/plugin.go)：用 CGO 导出原生 ABI v2。拦截回调只提取允许字段，不保留宿主借出的内存。即使观测失败也原样放行请求。
-- [请求状态](../internal/monitor/store.go)：按生命周期 `RequestID` 合并开始、账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
+- [按需监听](../internal/monitor/watch.go)：每个页面用独立随机 ID 加入，最多同时保留 256 个页面。列表轮询续期，暂停或隐藏时每 15 秒发心跳，90 秒未续期视为离开。最后一个页面退出或过期时释放整份记录，包括待关联用量和去重索引。无人观看时回调跳过帧解析。
+- [请求状态](../internal/monitor/store.go)：仅用开始回调建行，按生命周期 `RequestID` 合并账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
-- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。列表 `requests` 和详情 `detail` 必须走管理鉴权，不设置 `Menu`，只返回[脱敏快照](../internal/monitor/query.go)。
+- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests` 和 `detail` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[脱敏快照](../internal/monitor/query.go)，不会开启或延长监听。
 
 ## 本地检查
 
@@ -33,14 +34,14 @@ git diff --cached --check
 | `make package` | 重新构建并[打包](../scripts/package.sh)，另需 Bash、`zip`、`unzip` 和 Go 工具链的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。 |
 | `make integration-linux-amd64` | 仅在原生 Linux amd64 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
 
-已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、请求透传、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
+已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
 
 ### 浏览器回归
 
 每个脚本分别用全新的 Playwright CLI 会话，在 `127.0.0.1` 上打开隔离实例的 `/v0/resource/plugins/live-monitor/open` 后运行。脚本会拦截管理请求并返回合成数据，不要使用已登录的浏览器会话。
 
 ```sh
-playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、列表交互
+playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互
 playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板嵌入、重新进入、跨页锁定
 ```
 
