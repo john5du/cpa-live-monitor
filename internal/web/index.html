@@ -61,29 +61,33 @@
     </section>
     <section id="log" class="panel" hidden>
       <div class="toolbar">
-        <div class="search-group">
+        <div class="toolbar-filters">
           <label class="search">
             <svg class="search-icon" aria-hidden="true"><use href="#search"/></svg>
             <input id="query" type="search" aria-label="搜索模型、供应商、账号索引或 IP" placeholder="搜索模型、供应商、账号索引或 IP" maxlength="64" autocomplete="off">
             <kbd class="kbd" aria-hidden="true">/</kbd>
             <button id="clear-query" class="clear-btn" type="button" hidden aria-label="清空搜索"><svg><use href="#close"/></svg></button>
           </label>
-          <div class="select-wrap">
-            <select id="status" aria-label="请求状态">
-              <option value="all">全部状态</option>
-              <option value="active">进行中</option>
-              <option value="succeeded">成功</option>
-              <option value="failed">失败</option>
-              <option value="rejected">被拒绝</option>
-              <option value="canceled">已取消</option>
-              <option value="unknown">未知</option>
-            </select>
-            <svg class="select-arrow" aria-hidden="true"><use href="#chevron-down"/></svg>
+          <div class="status-segment" role="group" aria-label="按请求状态筛选">
+            <button class="status-tab" type="button" data-status="all" aria-pressed="true">全部</button>
+            <button class="status-tab" type="button" data-status="active" aria-pressed="false">进行中</button>
+            <button class="status-tab" type="button" data-status="succeeded" aria-pressed="false">成功</button>
+            <button class="status-tab" type="button" data-status="failed" aria-pressed="false">失败</button>
+            <div class="select-wrap status-more-wrap">
+              <select id="status-more" aria-label="更多请求状态">
+                <option value="">更多</option>
+                <option value="rejected">被拒绝</option>
+                <option value="canceled">已取消</option>
+                <option value="unknown">未知</option>
+              </select>
+              <svg class="select-arrow" aria-hidden="true"><use href="#chevron-down"/></svg>
+            </div>
           </div>
-          <button id="reset-filters" class="btn-ghost" type="button" hidden title="清除搜索与状态筛选"><svg aria-hidden="true"><use href="#reset"/></svg>重置筛选</button>
+          <button id="reset-filters" class="btn-ghost" type="button" hidden title="清除搜索与状态筛选"><svg aria-hidden="true"><use href="#reset"/></svg><span>重置</span></button>
         </div>
         <div class="actions">
-          <button id="update-prices" class="btn-secondary" type="button" title="从 Models.dev 更新模型价格，仅用于后续用量"><svg aria-hidden="true"><use href="#price-tag"/></svg><span>更新价格</span></button>
+          <button id="update-prices" class="btn-ghost" type="button" title="从 Models.dev 更新模型价格，仅用于后续用量"><svg aria-hidden="true"><use href="#price-tag"/></svg><span>更新价格</span></button>
+          <span class="toolbar-sep" aria-hidden="true"></span>
           <button id="toggle" class="btn-secondary" type="button" aria-pressed="false" title="暂停或恢复自动刷新 (P)"><svg><use href="#pause"/></svg><span>暂停</span></button>
           <button id="reload" class="btn-secondary" type="button" title="立即刷新 (R)"><svg><use href="#refresh"/></svg><span>刷新</span></button>
         </div>
@@ -91,62 +95,63 @@
       <div id="price-status" class="banner" role="status" hidden></div>
       <div id="storage-warning" class="banner" role="status" hidden>浏览器未能保存密钥，本次连接仅在当前页面有效。</div>
       <div id="warning" class="banner" role="status" hidden><svg aria-hidden="true"><use href="#alert"/></svg><span></span></div>
-      <div class="scroll">
-        <table aria-label="请求日志">
-          <thead>
-            <tr>
-              <th>开始时间</th>
-              <th>模型</th>
-              <th>供应商 / 账号</th>
-              <th title="优先取 X-Forwarded-For；局域网 IP 通过系统解析反查主机名">访问 IP</th>
-              <th>状态</th>
-              <th>耗时</th>
-              <th title="首 Token 延迟">TTFT</th>
-              <th>输入</th>
-              <th>输出</th>
-              <th>缓存读取</th>
-              <th title="缓存读取 Token ÷ 含缓存的总输入 Token">缓存率</th>
-              <th title="最后一次尝试的文本 Token 等价成本（美元），非实际扣费">预估成本</th>
-              <th aria-label="查看详情"></th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-        <div id="empty" hidden>
-          <span class="empty-icon" aria-hidden="true"><svg><use href="#pulse"/></svg></span>
-          <div class="empty-copy">
-            <strong></strong>
-            <span></span>
+      <div class="workspace">
+        <div class="log-pane">
+          <div class="scroll">
+            <table aria-label="请求日志">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>模型</th>
+                  <th>供应商 / 账号</th>
+                  <th title="优先取 X-Forwarded-For；局域网 IP 通过系统解析反查主机名">访问 IP</th>
+                  <th>状态</th>
+                  <th title="总耗时与首 Token 延迟 (TTFT)">延迟</th>
+                  <th title="输入 / 输出 Token，及缓存读取与缓存命中率">Token / 缓存</th>
+                  <th title="最后一次尝试的文本 Token 等价成本（美元），非实际扣费">预估成本</th>
+                  <th aria-label="查看详情"></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div id="empty" hidden>
+              <span class="empty-icon" aria-hidden="true"><svg><use href="#pulse"/></svg></span>
+              <div class="empty-copy">
+                <strong></strong>
+                <span></span>
+              </div>
+              <button id="empty-reset" class="btn-secondary" type="button" hidden>重置筛选</button>
+            </div>
           </div>
-          <button id="empty-reset" class="btn-secondary" type="button" hidden>重置筛选</button>
+          <footer>
+            <span id="count"></span>
+            <div class="actions pager">
+              <button id="prev" type="button" aria-label="上一页"><svg><use href="#next"/></svg></button>
+              <span id="page" class="mono"></span>
+              <button id="nextPage" type="button" aria-label="下一页"><svg><use href="#next"/></svg></button>
+            </div>
+          </footer>
         </div>
+        <div id="inspector-backdrop" class="inspector-backdrop" hidden></div>
+        <aside id="inspector" class="inspector" aria-labelledby="detail-title" hidden>
+          <header>
+            <div class="detail-header-title">
+              <h2 id="detail-title">请求详情</h2>
+              <span id="detail-position" class="detail-position mono" hidden></span>
+            </div>
+            <div class="detail-header-actions">
+              <div class="detail-nav">
+                <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled><svg><use href="#chevron-up"/></svg></button>
+                <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled><svg><use href="#chevron-down"/></svg></button>
+              </div>
+              <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情"><svg><use href="#close"/></svg></button>
+            </div>
+          </header>
+          <p id="detail-warning" class="banner" role="status"></p>
+          <div id="detail"></div>
+        </aside>
       </div>
-      <footer>
-        <span id="count"></span>
-        <div class="actions pager">
-          <button id="prev" type="button" aria-label="上一页"><svg><use href="#next"/></svg></button>
-          <span id="page" class="mono"></span>
-          <button id="nextPage" type="button" aria-label="下一页"><svg><use href="#next"/></svg></button>
-        </div>
-      </footer>
     </section>
   </main>
-  <dialog aria-labelledby="detail-title">
-    <header>
-      <div class="detail-header-title">
-        <h2 id="detail-title">请求详情</h2>
-        <span id="detail-position" class="detail-position mono" hidden></span>
-      </div>
-      <div class="detail-header-actions">
-        <div class="detail-nav">
-          <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled><svg><use href="#chevron-up"/></svg></button>
-          <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled><svg><use href="#chevron-down"/></svg></button>
-        </div>
-        <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情"><svg><use href="#close"/></svg></button>
-      </div>
-    </header>
-    <p id="detail-warning" class="banner" role="status"></p>
-    <div id="detail"></div>
-  </dialog>
 </body>
 </html>

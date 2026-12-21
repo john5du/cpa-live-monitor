@@ -98,7 +98,7 @@ async page => {
     check(await ipCells.first().locator('.ip-val').textContent() === '192.168.1.25' &&
       await ipCells.first().locator('.ip-host').textContent() === 'dev-box.lan', '未显示访问 IP 或局域网主机名');
     check(await ipCells.last().textContent() === '—', '缺少访问 IP 时未显示占位符');
-    const rates = el('tbody td:nth-child(11)'), costs = el('tbody td:nth-child(12)');
+    const rates = el('tbody .cache-rate'), costs = el('tbody .cost-val');
     check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
@@ -129,11 +129,11 @@ async page => {
     check(viewers.size === 1 && !viewers.has(old) && requests === initial+4, '页面超时后未重新加入');
     check(lookups === 2, '重新加入后应重新查询账号目录');
     mode = 'slow';
-    await el('#status').selectOption('succeeded'); await wait(60);
-    await el('#status').selectOption('canceled'); await wait(850);
+    await el('.status-tab[data-status="succeeded"]').click(); await wait(60);
+    await el('#status-more').selectOption('canceled'); await wait(850);
     check(await el('tbody tr').count() === 1 && (await el('tbody').textContent()).includes('已取消'), '旧响应覆盖新筛选');
     await el('#query').fill('unmatched'); await el('#empty').waitFor({timeout:3000});
-    await el('#query').fill(''); await el('#status').selectOption('all');
+    await el('#query').fill(''); await el('.status-tab[data-status="all"]').click();
     await el('tbody tr').first().waitFor({timeout:3000});
     mode = 'network';
     await el('#reload').click(); await el('#warning').waitFor({timeout:3000});
@@ -142,7 +142,7 @@ async page => {
     await el('#reload').click();
     await el('tbody').getByText('<img src=x onerror=alert(1)>').waitFor({timeout:3000});
     check(await el('img').count() === 0, '执行了非静态 HTML');
-    check(await el('td:nth-child(8)').first().textContent() === '0', '确定的零被隐藏');
+    check(await el('tbody .tok-in').first().textContent() === '0', '确定的零被隐藏');
     mode = '';
     await el('tbody tr').first().click(); await el('#detail ol').waitFor({timeout:3000});
     check(lookups === 3, '打开详情时未更新账号信息');

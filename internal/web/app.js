@@ -3,8 +3,24 @@
   const embedded = window.self !== window.top;
   document.documentElement.classList.toggle('embedded', embedded);
   const $ = selector => document.querySelector(selector);
-  const dialog = $('dialog');
-  const statuses = Object.fromEntries(Array.from($('#status').options, o => [o.value, o.text]));
+  const $$ = selector => Array.from(document.querySelectorAll(selector));
+  const inspector = $('#inspector');
+  const backdrop = $('#inspector-backdrop');
+  const logSection = $('#log');
+  const statusMore = $('#status-more');
+  const statusMoreWrap = $('.status-more-wrap');
+  const statusTabs = $$('.status-tab');
+  const moreStatuses = new Set(['rejected', 'canceled', 'unknown']);
+  const statuses = {
+    all: '全部状态',
+    active: '进行中',
+    succeeded: '成功',
+    failed: '失败',
+    rejected: '被拒绝',
+    canceled: '已取消',
+    unknown: '未知'
+  };
+  let currentStatus = 'all';
   const limit = 50;
   const columns = $('thead tr').cells.length;
   const fmt = new Intl.NumberFormat('zh-CN');
@@ -20,12 +36,40 @@
     return `${(rate * 100).toFixed(1)}%`;
   }
   const duration = ms => ms == null ? '—' : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms/1000).toFixed(2)} s` : `${Math.floor(ms/60000)} 分 ${Math.floor(ms/1000)%60} 秒`;
+  const offsetLabel = ms => ms < 0 ? '' : ms < 1000 ? `+${ms} ms` : `+${(ms/1000).toFixed(2)} s`;
 
+  const svgNS = 'http://www.w3.org/2000/svg';
   function node(tag, text, css) {
     const el = document.createElement(tag);
     if (text != null) el.textContent = text;
     if (css) el.className = css;
     return el;
+  }
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
+  }
+  // 使用纯 SVG 几何属性绘制比例条，严格兼容 style-src 'self' CSP。
+  function svgBar(segments, total, css = 'ratio-bar', viewWidth = 100, viewHeight = 6) {
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${viewWidth} ${viewHeight}`,
+      preserveAspectRatio: 'none',
+      class: css,
+      'aria-hidden': 'true'
+    });
+    svg.append(svgEl('rect', {x: 0, y: 0, width: viewWidth, height: viewHeight, rx: viewHeight / 2, class: 'bar-track'}));
+    if (total > 0) {
+      let x = 0;
+      for (const seg of segments) {
+        if (!seg || !(seg.value > 0)) continue;
+        const w = Math.min(viewWidth - x, (seg.value / total) * viewWidth);
+        if (w <= 0) continue;
+        svg.append(svgEl('rect', {x: x.toFixed(2), y: 0, width: w.toFixed(2), height: viewHeight, class: seg.cls}));
+        x += w;
+      }
+    }
+    return svg;
   }
   function icon(button, name) {
     button.querySelector('use').setAttribute('href', '#' + name);
@@ -61,7 +105,6 @@
       const attr = parentDoc.getAttribute('data-theme');
       if (attr === 'dark') return 'dark';
       if (attr === 'white') return 'white';
-      // CPA 宿主浅色（骨白羊皮纸）为移除 data-theme 属性
       if (attr === null || attr === '') return 'light';
       return 'light';
     } catch {
@@ -124,10 +167,13 @@
     el.textContent = formatted;
     el.classList.toggle('empty-val', formatted === '—');
   }
+  function hitTone(rate) {
+    return rate >= 0.8 ? 'high' : rate >= 0.5 ? 'mid' : 'low';
+  }
   function cacheRate(el, rate) {
     setMetric(el, percent(rate));
     if (rate == null) delete el.dataset.hit;
-    else el.dataset.hit = rate >= 0.8 ? 'high' : rate >= 0.5 ? 'mid' : 'low';
+    else el.dataset.hit = hitTone(rate);
   }
   function elapsed(el, item) {
     if (item.status === 'active') {
@@ -149,14 +195,16 @@
   }
   setInterval(tick, 200);
 
-  function badge(item) {
-    const el = node('span', statuses[item.status] || '未知', `badge ${item.status}`);
-    if (item.stream) el.append(' · 流式');
-    return el;
-  }
-  function codeBadge(code, prefix = '') {
-    const tone = code >= 200 && code < 300 ? 'code-ok' : code >= 400 && code < 500 ? 'code-warn' : code >= 500 ? 'code-err' : '';
-    return node('span', prefix + code, tone ? `code ${tone}` : 'code');
+  function statusPill(item, codePrefix = '') {
+    const status = item.status || 'unknown';
+    const wrap = node('span', null, `status-pill ${status}`);
+    const main = node('span', statuses[status] || '未知', 'status-main');
+    if (item.stream) main.append(' · 流式');
+    wrap.append(main);
+    if (item.code != null) {
+      wrap.append(node('span', codePrefix + item.code, 'status-code'));
+    }
+    return wrap;
   }
   function effortBadge(level) {
     if (!level) return null;
@@ -202,8 +250,50 @@
     if (host) cell.append(node('span', host, 'sub mono ip-host'));
     cell.title = [ip, host].filter(Boolean).join('\n');
   }
+  function latencyCell(cell, r) {
+    const wrap = node('div', null, 'cell-latency');
+    const dur = node('span', '—', 'dur-val');
+    elapsed(dur, r);
+    wrap.append(dur);
+    const ttft = r.metrics?.ttft_ms;
+    if (ttft != null) {
+      wrap.append(node('span', `TTFT ${duration(ttft)}`, 'ttft-sub'));
+    }
+    cell.replaceChildren(wrap);
+    cell.title = ttft != null ? `总耗时 ${duration(r.duration_ms)} / TTFT ${duration(ttft)}` : `总耗时 ${duration(r.duration_ms)}`;
+  }
+  function usageCell(cell, r) {
+    const m = r.metrics;
+    if (!m) {
+      const empty = node('span', '—', 'empty-val');
+      cell.replaceChildren(empty);
+      cell.title = '';
+      return;
+    }
+    const wrap = node('div', null, 'cell-tokens');
+    const io = node('div', null, 'tok-io');
+    const inVal = node('span', null, 'tok-in mono');
+    setMetric(inVal, number(m.input));
+    const outVal = node('span', null, 'tok-out mono');
+    setMetric(outVal, number(m.output));
+    io.append(node('span', '入', 'tok-tag'), inVal, node('span', '/', 'tok-sep'), node('span', '出', 'tok-tag'), outVal);
+    wrap.append(io);
+
+    const cacheRow = node('div', null, 'tok-cache');
+    const cacheRead = node('span', null, 'tok-cache-read mono');
+    cacheRead.textContent = m.cache_read != null ? `缓存 ${number(m.cache_read)}` : (m.cache_rate == null ? '缓存' : '缓存 —');
+    const rateEl = node('span', null, 'cache-rate mono');
+    cacheRate(rateEl, m.cache_rate);
+    cacheRow.append(cacheRead, rateEl);
+    if (m.cache_rate != null) {
+      cacheRow.append(svgBar([{value: m.cache_rate, cls: `seg-cache-${hitTone(m.cache_rate)}`}], 1, 'mini-bar', 28, 4));
+    }
+    wrap.append(cacheRow);
+    cell.replaceChildren(wrap);
+    cell.title = `输入 ${number(m.input)} · 输出 ${number(m.output)} · 缓存读取 ${number(m.cache_read)} · 缓存率 ${percent(m.cache_rate)}`;
+  }
   function hasActiveFilters() {
-    return $('#status').value !== 'all' || $('#query').value.trim().length > 0;
+    return currentStatus !== 'all' || $('#query').value.trim().length > 0;
   }
   function syncFilterControls() {
     const hasValue = $('#query').value.length > 0;
@@ -211,11 +301,25 @@
     $('.search').classList.toggle('has-value', hasValue);
     $('#reset-filters').hidden = !hasActiveFilters();
   }
-  function resetFilters() {
-    $('#query').value = '';
-    $('#status').value = 'all';
+  function setStatus(value, triggerPoll = true) {
+    currentStatus = statuses[value] ? value : 'all';
+    for (const tab of statusTabs) {
+      tab.setAttribute('aria-pressed', String(tab.dataset.status === currentStatus));
+    }
+    const isMore = moreStatuses.has(currentStatus);
+    statusMore.value = isMore ? currentStatus : '';
+    statusMoreWrap.classList.toggle('is-active', isMore);
+    const activeEl = $('#active');
+    const filteringActive = currentStatus === 'active';
+    activeEl.classList.toggle('is-filtering', filteringActive);
+    activeEl.setAttribute('aria-pressed', String(filteringActive));
     offset = 0;
     syncFilterControls();
+    if (triggerPoll) schedule(true);
+  }
+  function resetFilters() {
+    $('#query').value = '';
+    setStatus('all', false);
     schedule(true);
   }
   function syncDetailNav() {
@@ -233,6 +337,27 @@
       $('#detail-next').disabled = true;
     }
   }
+  function isInspectorOpen() {
+    return !inspector.hidden;
+  }
+  function openInspector() {
+    inspector.hidden = false;
+    backdrop.hidden = false;
+    logSection.classList.add('has-detail');
+    $('#detail').scrollTop = 0;
+  }
+  function closeInspector(keepPoll = true) {
+    const wasOpen = isInspectorOpen();
+    inspector.hidden = true;
+    backdrop.hidden = true;
+    logSection.classList.remove('has-detail');
+    selected = '';
+    $('#detail').replaceChildren();
+    $('#detail-warning').textContent = '';
+    highlight();
+    syncDetailNav();
+    if (wasOpen && keepPoll) schedule();
+  }
   function openDetail(id) {
     selected = id;
     accountsAt = -Infinity; // 新打开的详情可能包含列表里看不到的重试账号。
@@ -240,9 +365,7 @@
     syncDetailNav();
     $('#detail').replaceChildren(node('p', '正在读取详情…', 'detail-loading'));
     $('#detail-warning').textContent = '';
-    if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
-    $('#detail').scrollTop = 0;
+    openInspector();
     schedule(true);
   }
   function stepDetail(delta) {
@@ -280,21 +403,18 @@
   }
   function fill(tr, r) {
     const cells = tr.cells, m = r.metrics;
-    tr.className = r.status === 'active' ? 'live' : '';
+    tr.className = r.status === 'active' ? 'live' : r.status === 'failed' ? 'is-failed' : r.status === 'rejected' ? 'is-rejected' : '';
     cells[0].textContent = time(r.started_ms);
     cells[0].title = new Date(r.started_ms).toLocaleString('zh-CN');
     modelCell(cells[1], r.requested_model, r.model, m?.effort || r.effort);
     accountCell(cells[2], r);
     ipCell(cells[3], r);
-    cells[4].replaceChildren(badge(r));
-    if (r.code != null) cells[4].append(codeBadge(r.code));
-    elapsed(cells[5], r);
-    setMetric(cells[6], duration(m?.ttft_ms));
-    setMetric(cells[7], number(m?.input));
-    setMetric(cells[8], number(m?.output));
-    setMetric(cells[9], number(m?.cache_read));
-    cacheRate(cells[10], m?.cache_rate);
-    setMetric(cells[11], money(m?.cost_usd?.total));
+    cells[4].replaceChildren(statusPill(r));
+    latencyCell(cells[5], r);
+    usageCell(cells[6], r);
+    const costEl = node('span', null, 'cost-val mono');
+    setMetric(costEl, money(m?.cost_usd?.total));
+    cells[7].replaceChildren(costEl);
   }
   function render(data) {
     const refreshAccounts = !!data.accounts;
@@ -317,11 +437,11 @@
     snapshot = data;
     received = performance.now();
     $('#auth').hidden = true;
-    $('#log').hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = false;
+    logSection.hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = false;
     const activeEl = $('#active');
     activeEl.textContent = `${data.active_count} 进行中`;
     activeEl.classList.toggle('has-live', data.active_count > 0);
-    const filteringActive = $('#status').value === 'active';
+    const filteringActive = currentStatus === 'active';
     activeEl.classList.toggle('is-filtering', filteringActive);
     activeEl.setAttribute('aria-pressed', String(filteringActive));
     $('#count').textContent = `共 ${number(data.total)} 条记录`;
@@ -369,11 +489,11 @@
     $('#warning span').textContent = text;
   }
   function detail(d) {
-    const box = $('#detail'), m = d.metrics;
+    const box = $('#detail'), m = d.metrics, cost = m?.cost_usd;
     const hero = node('div', null, 'detail-hero');
     const head = node('div', null, 'summary');
-    head.append(badge(d));
-    if (d.code != null) head.append(codeBadge(d.code, 'HTTP '));
+    head.append(statusPill(d, 'HTTP '));
+    head.append(node('span', time(d.started_ms), 'detail-time mono'));
     const eff = m?.effort || d.effort;
     const modelWrap = node('div', null, 'detail-model');
     modelWrap.append(node('h2', d.requested_model || '—', 'mono'));
@@ -384,11 +504,57 @@
       hero.append(node('p', `→ ${d.model}`, 'detail-rewrite mono'));
     }
 
-    function addRow(dl, label, value, mono = false) {
+    // 3 格 KPI 摘要条
+    const kpiStrip = node('div', null, 'kpi-strip');
+    const totalCard = node('div', null, d.status === 'active' ? 'kpi-card is-live' : 'kpi-card');
+    totalCard.append(node('span', '总耗时', 'kpi-label'));
+    const totalVal = node('span', '—', 'kpi-value');
+    elapsed(totalVal, d);
+    totalCard.append(totalVal);
+
+    const ttftCard = node('div', null, 'kpi-card');
+    ttftCard.append(node('span', '首字延迟', 'kpi-label'));
+    const ttftVal = node('span', '—', 'kpi-value');
+    setMetric(ttftVal, duration(m?.ttft_ms));
+    ttftCard.append(ttftVal);
+
+    const costCard = node('div', null, 'kpi-card');
+    costCard.append(node('span', '预估成本', 'kpi-label'));
+    const costVal = node('span', '—', 'kpi-value');
+    setMetric(costVal, money(cost?.total));
+    costCard.append(costVal);
+    kpiStrip.append(totalCard, ttftCard, costCard);
+    hero.append(kpiStrip);
+
+    // 延迟构成条（TTFT vs 生成耗时）
+    if (d.duration_ms > 0 && m?.ttft_ms != null && m.ttft_ms >= 0) {
+      const ttftClamped = Math.min(d.duration_ms, m.ttft_ms);
+      const genMs = Math.max(0, d.duration_ms - ttftClamped);
+      const ttftPct = Math.round((ttftClamped / d.duration_ms) * 100);
+      const genPct = 100 - ttftPct;
+      const ratioWrap = node('div', null, 'ratio-wrap');
+      ratioWrap.append(svgBar([
+        {value: ttftClamped, cls: 'seg-ttft'},
+        {value: genMs, cls: 'seg-gen'}
+      ], d.duration_ms));
+      const legend = node('div', null, 'ratio-legend');
+      const l1 = node('span', null, 'legend-item');
+      l1.append(node('i', null, 'dot dot-ttft'), `首字等待 ${ttftPct}%`);
+      const l2 = node('span', null, 'legend-item');
+      l2.append(node('i', null, 'dot dot-gen'), `生成耗时 ${genPct}%`);
+      legend.append(l1, l2);
+      ratioWrap.append(legend);
+      hero.append(ratioWrap);
+    }
+
+    function addRow(dl, label, value, mono = false, dotCls = '') {
       const row = node('div');
+      const dt = node('dt');
+      if (dotCls) dt.append(node('i', null, `dot ${dotCls}`));
+      dt.append(label);
       const hasVal = value != null && value !== '' && value !== '—';
       const dd = node('dd', hasVal ? value : '—', hasVal ? (mono ? 'mono' : '') : 'empty-val');
-      row.append(node('dt', label), dd);
+      row.append(dt, dd);
       dl.append(row);
       return dd;
     }
@@ -419,21 +585,7 @@
     routeSec.append(routeGroup);
 
     const metricSec = node('section', null, 'detail-section');
-    metricSec.append(node('h3', '延迟与用量'));
-    const pairGrid = node('div', null, 'metric-pair');
-    const totalCard = node('div', null, d.status === 'active' ? 'metric-card is-live' : 'metric-card');
-    totalCard.append(node('span', '总耗时', 'metric-label'));
-    const totalVal = node('span', '—', 'metric-value');
-    elapsed(totalVal, d);
-    totalCard.append(totalVal);
-
-    const ttftCard = node('div', null, 'metric-card');
-    ttftCard.append(node('span', '首 Token 延迟', 'metric-label'));
-    const ttftVal = node('span', '—', 'metric-value');
-    setMetric(ttftVal, duration(m?.ttft_ms));
-    ttftCard.append(ttftVal);
-    pairGrid.append(totalCard, ttftCard);
-
+    metricSec.append(node('h3', '用量与缓存'));
     const tokensGroup = node('div', null, 'detail-group');
     const tokens = node('dl', null, 'metrics-grid');
     addRow(tokens, '输入 Token', number(m?.input), true);
@@ -443,26 +595,37 @@
     addRow(tokens, '推理 Token', number(m?.reasoning), true);
     cacheRate(addRow(tokens, '缓存命中率'), m?.cache_rate);
     tokensGroup.append(tokens);
-    metricSec.append(pairGrid, tokensGroup);
+    metricSec.append(tokensGroup);
 
     if (!m) metricSec.append(node('p', '尚无可唯一关联的用量，缺失字段以 — 表示。', 'notice'));
     if (m && m.inferred) metricSec.append(node('p', '已按请求追踪与账号唯一关联用量。', 'notice'));
     if (d.incomplete) metricSec.append(node('p', '部分事件缺失或无法唯一关联。', 'notice warn'));
 
-    const cost = m?.cost_usd;
     const costSec = node('section', null, 'detail-section');
     const costHead = node('h3', '预估成本', 'cost-head');
     costHead.append(node('span', money(cost?.total), cost ? 'mono' : 'empty-val'));
     costSec.append(costHead);
     if (cost) {
-      const costs = node('dl', null, 'detail-group cost-list');
-      addRow(costs, '普通输入', money(cost.input), true);
-      addRow(costs, '缓存读取', money(cost.cache_read), true);
-      addRow(costs, '缓存写入', money(cost.cache_write), true);
-      addRow(costs, '输出', money(cost.output), true);
+      const costGroup = node('div', null, 'detail-group');
+      if (cost.total > 0) {
+        const barBox = node('div', null, 'cost-bar-box');
+        barBox.append(svgBar([
+          {value: cost.input, cls: 'seg-input'},
+          {value: cost.cache_read, cls: 'seg-read'},
+          {value: cost.cache_write, cls: 'seg-write'},
+          {value: cost.output, cls: 'seg-output'}
+        ], cost.total));
+        costGroup.append(barBox);
+      }
+      const costs = node('dl', null, 'cost-list');
+      addRow(costs, '普通输入', money(cost.input), true, 'dot-input');
+      addRow(costs, '缓存读取', money(cost.cache_read), true, 'dot-read');
+      addRow(costs, '缓存写入', money(cost.cache_write), true, 'dot-write');
+      addRow(costs, '输出', money(cost.output), true, 'dot-output');
+      costGroup.append(costs);
       const source = cost.custom ? '自定义单价' : cost.cloud ? ' Models.dev 单价' : '内置标准 API 单价';
       const scope = d.attempts?.length > 1 ? '仅计最后一次尝试。' : '';
-      costSec.append(costs, node('p', `${scope}按${source}估算文本 Token 费用（美元），非实际扣费。`, 'timeline-foot'));
+      costSec.append(costGroup, node('p', `${scope}按${source}估算文本 Token 费用（美元），非实际扣费。`, 'timeline-foot'));
     } else if (m) {
       costSec.append(node('p', '缺少适用的模型单价或可核算的文本用量。', 'timeline-foot'));
     }
@@ -502,6 +665,9 @@
       const item = node('li', null, cls);
       const evHead = node('div', null, 'ev-head');
       evHead.append(node('time', time(at)), node('strong', title));
+      if (cls !== 'ev-start' && at != null && d.started_ms != null && at >= d.started_ms) {
+        evHead.append(node('span', offsetLabel(at - d.started_ms), 'ev-offset'));
+      }
       item.append(evHead);
       if (note) item.append(node('p', note, 'ev-note'));
       if (chips) {
@@ -527,7 +693,6 @@
   }
   function leave() {
     if (!viewer) return;
-    // 独立于列表的取消信号；浏览器未送达时由服务端超时清理。
     api('watch', {viewer}, {method:'DELETE', keepalive:true}).catch(() => {});
     viewer = '';
   }
@@ -589,7 +754,6 @@
   function schedule(manual = false, delay = 0) {
     invalidate();
     if (!key) return;
-    // 正常轮询顺带续期；暂停或切到后台时只发轻量心跳，不读取列表或详情。
     const heartbeat = !!snapshot && (document.hidden || (paused && !manual));
     timer = setTimeout(poll, heartbeat ? heartbeatInterval : delay, heartbeat);
   }
@@ -607,7 +771,6 @@
     const timeout = setTimeout(() => current.abort(), 10000);
     const {signal} = current;
     const search = $('#query').value.trim();
-    // 搜索词会进入管理接口 URL，阻止意外粘贴凭据、邮箱或网址，但仍保持续期。
     const unsafeSearch = search && (search === key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
     try {
       if (unsafeSearch) warning('请使用模型、供应商、账号索引或 IP 搜索，不要输入邮箱或密钥。');
@@ -616,7 +779,7 @@
         await api('watch', {viewer}, {method:joining ? 'POST' : 'PUT', signal});
         if (version !== generation || heartbeat || unsafeSearch) return;
       }
-      const params = {viewer, status:$('#status').value, q:search, offset, limit};
+      const params = {viewer, status: currentStatus, q: search, offset, limit};
       if (selected) params.detail = selected;
       const age = performance.now() - accountsAt;
       const missing = snapshot?.items.some(r => r.account && !accounts.has(r.account));
@@ -639,12 +802,11 @@
     } catch (error) {
       if (version !== generation) return;
       if (error === 401 || error === 403) {
-        viewer = ''; // 不再用已被拒绝的凭据发送离开通知。
+        viewer = '';
         lock('认证失败或已失效，请重新输入管理密钥。');
         return;
       }
       if (error === 410 && !joining && !readingDetail && snapshot) {
-        // 休眠、断网或插件重载后重新加入；过期的心跳本身不能开启新一轮。
         accounts.clear();
         hosts.clear();
         viewer = '';
@@ -693,11 +855,7 @@
     schedule(true);
   }
   function toggleActiveFilter() {
-    const status = $('#status');
-    status.value = status.value === 'active' ? 'all' : 'active';
-    offset = 0;
-    syncFilterControls();
-    schedule(true);
+    setStatus(currentStatus === 'active' ? 'all' : 'active', true);
   }
   // 离开页面时退订并清空页面。主动锁定或鉴权失败才删除本插件保存的同一把密钥。
   function clearPage(message = '') {
@@ -707,19 +865,19 @@
     priceBusy(false);
     priceMessage('');
     leave();
-    key = selected = '';
+    key = '';
     remembered = false;
     snapshot = null;
     accounts.clear();
     hosts.clear();
     orderedIds = [];
-    rows.clear(); $('tbody').replaceChildren(); $('#detail').replaceChildren();
-    dialog.close();
-    for (const id of ['active', 'count', 'page', 'detail-warning', 'detail-position']) $('#' + id).textContent = '';
+    rows.clear(); $('tbody').replaceChildren();
+    closeInspector(false);
+    for (const id of ['active', 'count', 'page', 'detail-position']) $('#' + id).textContent = '';
     $('#detail-position').hidden = true;
     warning('');
     $('#active').classList.remove('has-live', 'is-filtering');
-    $('#log').hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = true;
+    logSection.hidden = $('#active').hidden = $('#logout').hidden = $('#fresh').hidden = true;
     $('#restore').hidden = $('#storage-warning').hidden = true;
     $('#auth').hidden = $('form').hidden = false;
     $('form button').disabled = $('#key').disabled = $('#remember').disabled = false;
@@ -727,9 +885,7 @@
     $('#hint').classList.remove('connecting');
     $('#hint').textContent = message;
     $('#key').value = $('#query').value = '';
-    $('#status').value = 'all'; offset = 0;
-    syncFilterControls();
-    syncDetailNav();
+    setStatus('all', false);
     setPaused(false);
   }
 
@@ -814,34 +970,29 @@
     $('#query').focus();
     schedule(true);
   };
+  for (const tab of statusTabs) {
+    tab.onclick = () => setStatus(tab.dataset.status, true);
+  }
+  statusMore.onchange = () => {
+    setStatus(statusMore.value || 'all', true);
+  };
   $('#reset-filters').onclick = resetFilters;
   $('#empty-reset').onclick = resetFilters;
-  $('#status').onchange = () => {
-    offset = 0;
-    syncFilterControls();
-    schedule(true);
-  };
   $('#prev').onclick = () => { offset = Math.max(0, offset - limit); schedule(true); };
   $('#nextPage').onclick = () => { offset += limit; schedule(true); };
   $('#detail-prev').onclick = () => stepDetail(-1);
   $('#detail-next').onclick = () => stepDetail(1);
-  $('#dismiss').onclick = () => dialog.close();
-  dialog.onclose = () => { selected = ''; $('#detail').replaceChildren(); highlight(); syncDetailNav(); schedule(); };
-  dialog.onclick = event => { if (event.target === dialog && event.detail > 0 && event.clientX < dialog.getBoundingClientRect().left) dialog.close(); };
+  $('#dismiss').onclick = () => closeInspector();
+  backdrop.onclick = () => closeInspector();
 
   document.addEventListener('keydown', event => {
-    if ($('#log').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (logSection.hidden || event.ctrlKey || event.metaKey || event.altKey) return;
     const activeTag = document.activeElement?.tagName;
     const inField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
 
-    if (dialog.open) {
-      if (event.key === 'ArrowDown' || event.key === 'j') {
-        event.preventDefault();
-        stepDetail(1);
-      } else if (event.key === 'ArrowUp' || event.key === 'k') {
-        event.preventDefault();
-        stepDetail(-1);
-      }
+    if (event.key === 'Escape' && isInspectorOpen() && !inField) {
+      event.preventDefault();
+      closeInspector();
       return;
     }
 
@@ -856,10 +1007,15 @@
       event.preventDefault();
       setPaused(!paused);
     } else if (event.key === 'ArrowDown' || event.key === 'j' || event.key === 'ArrowUp' || event.key === 'k') {
+      const delta = (event.key === 'ArrowDown' || event.key === 'j') ? 1 : -1;
+      if (isInspectorOpen()) {
+        event.preventDefault();
+        stepDetail(delta);
+        return;
+      }
       const trs = Array.from(document.querySelectorAll('tbody tr'));
       if (!trs.length) return;
       event.preventDefault();
-      const delta = (event.key === 'ArrowDown' || event.key === 'j') ? 1 : -1;
       const currentIdx = trs.indexOf(document.activeElement);
       const nextIdx = currentIdx < 0 ? (delta > 0 ? 0 : trs.length - 1) : Math.max(0, Math.min(trs.length - 1, currentIdx + delta));
       trs[nextIdx].focus();
