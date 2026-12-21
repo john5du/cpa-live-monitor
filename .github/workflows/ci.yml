@@ -13,7 +13,7 @@ permissions:
 jobs:
   linux-amd64:
     if: >-
-      github.event_name == 'workflow_call' ||
+      github.ref_type == 'tag' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
         !startsWith(github.event.head_commit.message, 'doc:') &&
