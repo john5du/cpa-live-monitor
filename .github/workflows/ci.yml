@@ -12,6 +12,23 @@ permissions:
 
 jobs:
   linux-amd64:
+    if: >-
+      github.event_name == 'workflow_call' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+        !startsWith(github.event.head_commit.message, 'doc:') &&
+        !startsWith(github.event.head_commit.message, 'docs:') &&
+        !startsWith(github.event.head_commit.message, 'chore:') &&
+        !startsWith(github.event.head_commit.message, 'doc(') &&
+        !startsWith(github.event.head_commit.message, 'docs(') &&
+        !startsWith(github.event.head_commit.message, 'chore(')) ||
+      (github.event_name == 'pull_request' &&
+        !startsWith(github.event.pull_request.title, 'doc:') &&
+        !startsWith(github.event.pull_request.title, 'docs:') &&
+        !startsWith(github.event.pull_request.title, 'chore:') &&
+        !startsWith(github.event.pull_request.title, 'doc(') &&
+        !startsWith(github.event.pull_request.title, 'docs(') &&
+        !startsWith(github.event.pull_request.title, 'chore('))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
