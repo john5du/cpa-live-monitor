@@ -369,6 +369,25 @@ func TestCPA(t *testing.T) {
 		t.Fatal("本地文件账号请求失败", code)
 	}
 	p = l.page(t, 1, 0)
+	code, b = l.get(management+"requests?viewer="+viewerA+"&accounts=1", l.admin)
+	var result struct {
+		Accounts map[string]struct {
+			Email, Note, Provider string
+			Priority              int
+		}
+	}
+	if code != 200 || json.Unmarshal(b, &result) != nil || len(result.Accounts) != 1 || bytes.Contains(b, []byte("synthetic-only")) || bytes.Contains(b, []byte(mock.URL)) {
+		t.Fatal("账号目录范围或字段异常")
+	}
+	info := result.Accounts[p.Items[0].Account]
+	if info.Email != "demo+test@example.invalid" || info.Note != "测试账号" || info.Provider != "kimi" || info.Priority != 3 {
+		t.Fatal("未能按原始索引解析完整账号信息")
+	}
+	_, b = l.get(management+"detail?id="+p.Items[0].ID, l.admin)
+	if bytes.Contains(b, []byte("example.invalid")) {
+		t.Fatal("账号邮箱不应写入请求详情")
+	}
+	t.Log("已验证按 CPA 账号索引查询完整邮箱、备注和优先级")
 	// 验证带 X-Forwarded-For 的请求会提取首个有效客户端 IP，无转发头时为空。
 	xffReq, err := http.NewRequestWithContext(context.Background(), "POST", l.url+chat, strings.NewReader(payload))
 	if err != nil {
@@ -391,25 +410,6 @@ func TestCPA(t *testing.T) {
 		t.Fatalf("客户端 IP 提取异常: %+v", p.Items)
 	}
 	t.Log("已验证 X-Forwarded-For 客户端 IP 提取与直连空值")
-	code, b = l.get(management+"requests?viewer="+viewerA+"&accounts=1", l.admin)
-	var result struct {
-		Accounts map[string]struct {
-			Email, Note, Provider string
-			Priority              int
-		}
-	}
-	if code != 200 || json.Unmarshal(b, &result) != nil || len(result.Accounts) != 1 || bytes.Contains(b, []byte("synthetic-only")) || bytes.Contains(b, []byte(mock.URL)) {
-		t.Fatal("账号目录范围或字段异常")
-	}
-	info := result.Accounts[p.Items[1].Account]
-	if info.Email != "demo+test@example.invalid" || info.Note != "测试账号" || info.Provider != "kimi" || info.Priority != 3 {
-		t.Fatal("未能按原始索引解析完整账号信息")
-	}
-	_, b = l.get(management+"detail?id="+p.Items[1].ID, l.admin)
-	if bytes.Contains(b, []byte("example.invalid")) {
-		t.Fatal("账号邮箱不应写入请求详情")
-	}
-	t.Log("已验证按 CPA 账号索引查询完整邮箱、备注和优先级")
 	for _, enabled := range []bool{false, true, false} {
 		code, _ := l.send(context.Background(), "PATCH", management+"enabled", l.admin, fmt.Sprintf(`{"enabled":%t}`, enabled))
 		if code != 200 {
