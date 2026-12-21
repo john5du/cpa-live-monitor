@@ -72,11 +72,20 @@ func watch(w *monitor.Watchers, method string, q url.Values) int {
 	return http.StatusNoContent
 }
 
-func serve(w *monitor.Watchers, prices *pricing, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
+type pageResponse struct {
+	monitor.Page
+	Accounts *map[string]*accountInfo `json:"accounts,omitempty"`
+	Hosts    map[string]string        `json:"hosts,omitempty"`
+}
+
+func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
 	h := http.Header{"Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
 	res := pluginapi.ManagementResponse{StatusCode: 404, Headers: h}
 	if path == api+"watch" {
 		res.StatusCode = watch(w, method, q)
+		if method == "DELETE" && res.StatusCode == http.StatusNoContent && w.Current() == nil {
+			hosts.Clear()
+		}
 		return res
 	}
 	if method == "POST" && path == api+"prices" {
@@ -126,11 +135,16 @@ func serve(w *monitor.Watchers, prices *pricing, host wire.HostClient, method, p
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		page := s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), Offset: offset, Limit: limit})
 		data = page
-		if q.Has("viewer") && q.Get("accounts") == "1" {
-			data = struct {
-				monitor.Page
-				Accounts map[string]*accountInfo `json:"accounts"`
-			}{page, lookupAccounts(host, s.AccountIndexes(page.Items, q.Get("detail")))}
+		if q.Has("viewer") {
+			resp := pageResponse{
+				Page:  page,
+				Hosts: hosts.Resolve(s.ClientIPs(page.Items, q.Get("detail"))),
+			}
+			if q.Get("accounts") == "1" {
+				accts := lookupAccounts(host, s.AccountIndexes(page.Items, q.Get("detail")))
+				resp.Accounts = &accts
+			}
+			data = resp
 		}
 	case api + "detail":
 		s := w.Current()

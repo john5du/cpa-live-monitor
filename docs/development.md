@@ -12,6 +12,7 @@
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
 - [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
+- [访问 IP 与局域网主机名](../internal/cpa/ip.go)：`observe` 仅从入站请求头按 `X-Forwarded-For` → `Forwarded` → `X-Real-IP` → `CF-Connecting-IP` → `True-Client-IP` 顺序提取并校验规范化 IP，同时兼容读取宿主未来可能透传的 `Metadata` IP 字段；当前 CPA 插件 ABI 未向插件传递直连 TCP `RemoteAddr`，因此无转发头时为空。请求路径零 I/O。[主机名反查](../internal/cpa/hosts.go)仅在带有效 `viewer` 的列表查询时对当前页与已打开详情中的私网/链路本地/CGNAT IP 使用纯 Go `net.Resolver{PreferGo: true}` 查 `/etc/hosts` 与 DNS PTR（不发 mDNS），结果带 TTL 与并发上限缓存在内存中，最后页面离开或插件静默时清空。
 
 ## 缓存与费用口径
 

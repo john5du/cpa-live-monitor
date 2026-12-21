@@ -445,3 +445,63 @@ func TestAccountIndexes(t *testing.T) {
 		t.Fatal("任意字符串不能当作账号索引展示或查询")
 	}
 }
+
+func TestClientIP(t *testing.T) {
+	cases := map[string]string{
+		"192.0.2.10":           "192.0.2.10",
+		"  ::ffff:192.0.2.10 ": "192.0.2.10",
+		"2001:0db8::0001":      "2001:db8::1",
+		"fe80::1%eth0":         "fe80::1",
+		"0.0.0.0":              "",
+		"::":                   "",
+		"192.0.2.10:8080":      "",
+		"not-an-ip":            "",
+		"sk-synthetic-secret":  "",
+		"":                     "",
+	}
+	for raw, want := range cases {
+		if got := ClientIP(raw); got != want {
+			t.Errorf("ClientIP(%q) = %q, want %q", raw, got, want)
+		}
+	}
+
+	s, now := fixture()
+	r1 := req("ip-1")
+	r1.ClientIP = " ::ffff:192.0.2.10 "
+	s.Before(r1)
+
+	r2 := req("ip-2")
+	r2.ClientIP = "invalid"
+	s.Before(r2)
+	r2.ClientIP = "2001:db8::2"
+	s.After(r2, pick("ip-2-sel"))
+
+	r3 := req("ip-3")
+	r3.ClientIP = "198.51.100.7"
+	*now = now.Add(time.Second)
+	s.Before(r3)
+
+	page := s.List(Query{Search: "192.0.2."})
+	if page.Total != 1 || page.Items[0].ClientIP != "192.0.2.10" {
+		t.Fatalf("unexpected search page: %+v", page)
+	}
+	if ips := s.ClientIPs(page.Items, ""); len(ips) != 1 || !ips["192.0.2.10"] {
+		t.Fatalf("unexpected ClientIPs: %+v", ips)
+	}
+	all := s.List(Query{})
+	var detailID string
+	for _, item := range all.Items {
+		if item.ClientIP == "2001:db8::2" {
+			detailID = item.ID
+		}
+	}
+	if detailID == "" {
+		t.Fatalf("late client IP not filled: %+v", all.Items)
+	}
+	if ips := s.ClientIPs(page.Items, detailID); len(ips) != 2 || !ips["192.0.2.10"] || !ips["2001:db8::2"] {
+		t.Fatalf("detail client IP missing from scope: %+v", ips)
+	}
+	if d, ok := s.Detail(detailID); !ok || d.ClientIP != "2001:db8::2" {
+		t.Fatalf("unexpected detail client IP: %+v", d)
+	}
+}

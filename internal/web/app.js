@@ -114,8 +114,9 @@
   let snapshot, received, timer, spinTimer, controller, generation = 0;
   let orderedIds = [];
   const rows = new Map();
-  // 账号目录只在本页内存中使用，重新加入监听时不复用旧映射。
+  // 账号目录与主机名只在本页内存中使用，重新加入监听时不复用旧映射。
   let accounts = new Map(), accountsAt = 0, accountsOffset = 0;
+  let hosts = new Map();
   const authTypes = {oauth:'OAuth', api_key:'API Key'};
   const accountStates = {active:'正常', pending:'待处理', refreshing:'刷新中', error:'异常', disabled:'已禁用', unavailable:'不可用'};
 
@@ -188,6 +189,18 @@
     cell.replaceChildren(main ? node('strong', main) : node('span', '—', 'empty-val'));
     if (name) cell.append(node('span', name, 'sub mono account-sub'));
     cell.title = [...new Set([main, name, info?.note, info?.label, r.account].filter(Boolean))].join('\n');
+  }
+  function ipCell(cell, r) {
+    const ip = r.client_ip;
+    if (!ip) {
+      cell.replaceChildren(node('span', '—', 'empty-val'));
+      cell.title = '';
+      return;
+    }
+    const host = hosts.get(ip);
+    cell.replaceChildren(node('span', ip, 'mono ip-val'));
+    if (host) cell.append(node('span', host, 'sub mono ip-host'));
+    cell.title = [ip, host].filter(Boolean).join('\n');
   }
   function hasActiveFilters() {
     return $('#status').value !== 'all' || $('#query').value.trim().length > 0;
@@ -272,15 +285,16 @@
     cells[0].title = new Date(r.started_ms).toLocaleString('zh-CN');
     modelCell(cells[1], r.requested_model, r.model, m?.effort || r.effort);
     accountCell(cells[2], r);
-    cells[3].replaceChildren(badge(r));
-    if (r.code != null) cells[3].append(codeBadge(r.code));
-    elapsed(cells[4], r);
-    setMetric(cells[5], duration(m?.ttft_ms));
-    setMetric(cells[6], number(m?.input));
-    setMetric(cells[7], number(m?.output));
-    setMetric(cells[8], number(m?.cache_read));
-    cacheRate(cells[9], m?.cache_rate);
-    setMetric(cells[10], money(m?.cost_usd?.total));
+    ipCell(cells[3], r);
+    cells[4].replaceChildren(badge(r));
+    if (r.code != null) cells[4].append(codeBadge(r.code));
+    elapsed(cells[5], r);
+    setMetric(cells[6], duration(m?.ttft_ms));
+    setMetric(cells[7], number(m?.input));
+    setMetric(cells[8], number(m?.output));
+    setMetric(cells[9], number(m?.cache_read));
+    cacheRate(cells[10], m?.cache_rate);
+    setMetric(cells[11], money(m?.cost_usd?.total));
   }
   function render(data) {
     const refreshAccounts = !!data.accounts;
@@ -289,6 +303,16 @@
       accountsAt = performance.now();
       accountsOffset = offset;
       delete data.accounts;
+    }
+    let refreshHosts = false;
+    if (data.hosts && typeof data.hosts === 'object') {
+      for (const [ip, host] of Object.entries(data.hosts)) {
+        if (hosts.get(ip) !== host) {
+          hosts.set(ip, host);
+          refreshHosts = true;
+        }
+      }
+      delete data.hosts;
     }
     snapshot = data;
     received = performance.now();
@@ -314,7 +338,7 @@
       const tr = rows.get(r.id) || makeRow(r.id);
       if (body.children[i] !== tr) body.insertBefore(tr, body.children[i] || null);
       const signature = JSON.stringify(r);
-      if (refreshAccounts || tr.signature !== signature) { fill(tr, r); tr.signature = signature; }
+      if (refreshAccounts || refreshHosts || tr.signature !== signature) { fill(tr, r); tr.signature = signature; }
     });
     highlight();
     syncDetailNav();
@@ -386,6 +410,9 @@
     if (authType) addRow(route, '认证方式', authType);
     if (info?.status) addRow(route, '当前状态', accountStates[info.status]);
     if (info?.priority != null) addRow(route, '当前优先级', info.priority, true);
+    addRow(route, '访问 IP', d.client_ip, true);
+    const hostName = d.client_ip ? hosts.get(d.client_ip) : '';
+    if (hostName) addRow(route, '主机名', hostName, true);
     addRow(route, '思考强度', eff, true);
     addRow(route, '传输模式', d.stream ? '流式' : '非流式');
     routeGroup.append(route);
@@ -583,18 +610,18 @@
     // 搜索词会进入管理接口 URL，阻止意外粘贴凭据、邮箱或网址，但仍保持续期。
     const unsafeSearch = search && (search === key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
     try {
-      if (unsafeSearch) warning('请使用模型、供应商或账号索引搜索，不要输入邮箱或密钥。');
+      if (unsafeSearch) warning('请使用模型、供应商、账号索引或 IP 搜索，不要输入邮箱或密钥。');
       if (joining || heartbeat || unsafeSearch) {
         if (joining) viewer = crypto.randomUUID().replaceAll('-', '');
         await api('watch', {viewer}, {method:joining ? 'POST' : 'PUT', signal});
         if (version !== generation || heartbeat || unsafeSearch) return;
       }
       const params = {viewer, status:$('#status').value, q:search, offset, limit};
+      if (selected) params.detail = selected;
       const age = performance.now() - accountsAt;
       const missing = snapshot?.items.some(r => r.account && !accounts.has(r.account));
       if (joining || !accounts.size || offset !== accountsOffset || age >= 30000 || (missing && age >= 5000)) {
         params.accounts = 1;
-        if (selected) params.detail = selected;
       }
       const data = await api('requests', params, {signal});
       if (version !== generation) return;
@@ -619,6 +646,7 @@
       if (error === 410 && !joining && !readingDetail && snapshot) {
         // 休眠、断网或插件重载后重新加入；过期的心跳本身不能开启新一轮。
         accounts.clear();
+        hosts.clear();
         viewer = '';
         timer = setTimeout(poll, 0, heartbeat);
         return;
@@ -683,6 +711,7 @@
     remembered = false;
     snapshot = null;
     accounts.clear();
+    hosts.clear();
     orderedIds = [];
     rows.clear(); $('tbody').replaceChildren(); $('#detail').replaceChildren();
     dialog.close();

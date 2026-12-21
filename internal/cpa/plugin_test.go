@@ -2,6 +2,7 @@ package cpa
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -281,5 +282,71 @@ func TestWatchLifecycle(t *testing.T) {
 	invoke(t, h, pluginabi.MethodPluginQuiesce, struct{}{}, nil)
 	if w.Current() != nil {
 		t.Fatal("插件静默后仍在记录")
+	}
+}
+
+func TestClientIPAndHostLookup(t *testing.T) {
+	w := monitor.NewWatchers(time.Now)
+	defer w.Close()
+	lookupCalls := 0
+	h := handlerWithLookup(w, nil, func(_ context.Context, ip string) ([]string, error) {
+		lookupCalls++
+		if ip == "192.168.1.25" {
+			return []string{"dev-box.lan."}, nil
+		}
+		return nil, nil
+	})
+	viewer := url.Values{"viewer": {"00112233445566778899aabbccddeeff"}}
+	var watchRes pluginapi.ManagementResponse
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "POST", Path: api + "watch", Query: viewer}, &watchRes)
+	if watchRes.StatusCode != 204 {
+		t.Fatalf("watch POST status = %d", watchRes.StatusCode)
+	}
+	const secret = "sk-synthetic-ip-header-test"
+	headers := http.Header{
+		"Authorization":   {secret},
+		"X-Forwarded-For": {"192.168.1.25, 10.0.0.1"},
+		"X-Real-IP":       {"10.0.0.2"},
+	}
+	var out pluginapi.RequestInterceptResponse
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
+		RequestID: "req-ip", TraceID: "tr-ip", Model: "demo", SourceFormat: "openai", Headers: headers,
+	}, &out)
+	if !reflect.DeepEqual(out, pluginapi.RequestInterceptResponse{}) || headers.Get("X-Forwarded-For") != "192.168.1.25, 10.0.0.1" {
+		t.Fatal("请求头被修改")
+	}
+
+	// 不带 viewer 的只读查询不应触发主机名反查。
+	var readOnly pluginapi.ManagementResponse
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "GET", Path: api + "requests"}, &readOnly)
+	if readOnly.StatusCode != 200 || lookupCalls != 0 || bytes.Contains(readOnly.Body, []byte(secret)) {
+		t.Fatalf("unexpected read-only response: status=%d calls=%d", readOnly.StatusCode, lookupCalls)
+	}
+
+	var withViewer pluginapi.ManagementResponse
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "GET", Path: api + "requests", Query: viewer}, &withViewer)
+	if withViewer.StatusCode != 200 || bytes.Contains(withViewer.Body, []byte(secret)) || bytes.Contains(withViewer.Body, []byte("10.0.0.1")) {
+		t.Fatalf("unexpected viewer response: status=%d body=%s", withViewer.StatusCode, withViewer.Body)
+	}
+	var page struct {
+		monitor.Page
+		Hosts map[string]string `json:"hosts"`
+	}
+	if err := json.Unmarshal(withViewer.Body, &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || page.Items[0].ClientIP != "192.168.1.25" || page.Hosts["192.168.1.25"] != "dev-box.lan" || lookupCalls != 1 {
+		t.Fatalf("unexpected page or hosts: %+v calls=%d", page, lookupCalls)
+	}
+
+	// 最后一个页面离开应清空主机名缓存。
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "DELETE", Path: api + "watch", Query: viewer}, &watchRes)
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "POST", Path: api + "watch", Query: viewer}, &watchRes)
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
+		RequestID: "req-ip-2", TraceID: "tr-ip-2", Model: "demo", SourceFormat: "openai", Headers: headers,
+	}, &out)
+	invoke(t, h, pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Method: "GET", Path: api + "requests", Query: viewer}, &withViewer)
+	if lookupCalls != 2 {
+		t.Fatalf("expected cache cleared when last viewer left, lookupCalls=%d", lookupCalls)
 	}
 }

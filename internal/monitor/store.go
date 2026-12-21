@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -23,8 +24,8 @@ const (
 )
 
 type Request struct {
-	ID, Trace, Requested, Protocol, Effort string
-	Stream                                 bool
+	ID, Trace, Requested, Protocol, Effort, ClientIP string
+	Stream                                           bool
 }
 
 type Selection struct{ ID, Model, Account string }
@@ -77,12 +78,12 @@ type Attempt struct {
 }
 
 type entry struct {
-	id, trace, requested, protocol, status, effort string
-	stream, incomplete, truncated, timedOut        bool
-	created, start                                 time.Time
-	code, end, duration                            *int64
-	attempts                                       []Attempt
-	active                                         *list.Element
+	id, trace, requested, protocol, status, effort, clientIP string
+	stream, incomplete, truncated, timedOut                  bool
+	created, start                                           time.Time
+	code, end, duration                                      *int64
+	attempts                                                 []Attempt
+	active                                                   *list.Element
 }
 
 type pending struct {
@@ -169,6 +170,23 @@ func AccountText(v string) string {
 		return ""
 	}
 	return v
+}
+
+// ClientIP 校验并规范化 IP 字面量，拒绝未指定地址、端口、zone 与非 IP 文本。
+func ClientIP(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || len(v) > 64 {
+		return ""
+	}
+	addr, err := netip.ParseAddr(v)
+	if err != nil {
+		return ""
+	}
+	addr = addr.Unmap().WithZone("")
+	if !addr.IsValid() || addr.IsUnspecified() {
+		return ""
+	}
+	return addr.String()
 }
 
 func effort(v string) string {
@@ -280,6 +298,9 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 		if e.effort == "" {
 			e.effort = effort(r.Effort)
 		}
+		if e.clientIP == "" {
+			e.clientIP = ClientIP(r.ClientIP)
+		}
 		if e.trace == "" && r.Trace != "" {
 			e.trace = s.key("trace", r.Trace)
 			s.registerTrace(e, e.trace)
@@ -308,7 +329,7 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 	}
 	e := &entry{
 		id: id, trace: s.key("trace", r.Trace), requested: label(r.Requested), protocol: label(r.Protocol),
-		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort),
+		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort), clientIP: ClientIP(r.ClientIP),
 	}
 	s.registerTrace(e, e.trace)
 	s.rows[id] = e

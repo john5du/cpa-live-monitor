@@ -28,9 +28,10 @@ async page => {
     input:0, output:200, cache_read:9000, cache_write:1000, reasoning:90, cache_rate:0.9,
     cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945, cloud:true}
   };
+  const hosts = {'192.168.1.25':'dev-box.lan'};
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
     id:String(i), status, requested_model:'demo', model:i ? 'demo' : 'claude-sonnet-4-6', stream:true,
-    account:i ? unknown : last, started_ms:Date.now()-5000, duration_ms:5000,
+    account:i ? unknown : last, client_ip:i ? '' : '192.168.1.25', started_ms:Date.now()-5000, duration_ms:5000,
     attempts:[first, last].map((account, j) => ({account, selected_ms:Date.now()-4000+j*100,
       usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
     metrics:i ? {input:0, auth_type:'api_key'} : usage
@@ -74,7 +75,7 @@ async page => {
     if (mode === 'slow' && status === 'succeeded') await wait(600);
     const items = rows.filter(r => (status === 'all' || r.status === status) && !url.searchParams.get('q'));
     if (mode === 'inject') items[0] = {...rows[0], requested_model:'<img src=x onerror=alert(1)>'};
-    const data = {server_time_ms:Date.now(), active_count:0, total:items.length, items};
+    const data = {server_time_ms:Date.now(), active_count:0, total:items.length, items, hosts};
     if (url.searchParams.get('accounts') === '1') { data.accounts = accounts; lookups++; }
     return route.fulfill({json:data});
   });
@@ -93,7 +94,11 @@ async page => {
       (await accountCells.first().textContent()).includes('codex · OAuth'), '未显示完整邮箱、供应商或认证方式');
     check((await accountCells.last().textContent()).includes('API Key') &&
       await accountCells.last().locator('.account-sub').textContent() === unknown, '缺少目录信息时未显示原始索引');
-    const rates = el('tbody td:nth-child(10)'), costs = el('tbody td:nth-child(11)');
+    const ipCells = el('tbody td:nth-child(4)');
+    check(await ipCells.first().locator('.ip-val').textContent() === '192.168.1.25' &&
+      await ipCells.first().locator('.ip-host').textContent() === 'dev-box.lan', '未显示访问 IP 或局域网主机名');
+    check(await ipCells.last().textContent() === '—', '缺少访问 IP 时未显示占位符');
+    const rates = el('tbody td:nth-child(11)'), costs = el('tbody td:nth-child(12)');
     check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
@@ -137,12 +142,12 @@ async page => {
     await el('#reload').click();
     await el('tbody').getByText('<img src=x onerror=alert(1)>').waitFor({timeout:3000});
     check(await el('img').count() === 0, '执行了非静态 HTML');
-    check(await el('td:nth-child(7)').first().textContent() === '0', '确定的零被隐藏');
+    check(await el('td:nth-child(8)').first().textContent() === '0', '确定的零被隐藏');
     mode = '';
     await el('tbody tr').first().click(); await el('#detail ol').waitFor({timeout:3000});
     check(lookups === 3, '打开详情时未更新账号信息');
     const route = await el('#detail .kv-list').innerText();
-    check([email, last, '主力 01', 'OAuth', '正常', '当前优先级'].every(v => route.includes(v)), '详情账号信息缺失');
+    check([email, last, '主力 01', 'OAuth', '正常', '当前优先级', '192.168.1.25', 'dev-box.lan'].every(v => route.includes(v)), '详情账号或访问 IP 信息缺失');
     check(await el('.metrics-grid [data-hit]').textContent() === '90.0%' &&
       await el('.cost-head span').textContent() === '$0.00945' &&
       (await el('#detail').innerText()).includes('Models.dev') &&

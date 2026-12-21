@@ -64,7 +64,7 @@
         <div class="search-group">
           <label class="search">
             <svg class="search-icon" aria-hidden="true"><use href="#search"/></svg>
-            <input id="query" type="search" aria-label="搜索模型、供应商或账号索引" placeholder="搜索模型、供应商或账号索引" maxlength="64" autocomplete="off">
+            <input id="query" type="search" aria-label="搜索模型、供应商、账号索引或 IP" placeholder="搜索模型、供应商、账号索引或 IP" maxlength="64" autocomplete="off">
             <kbd class="kbd" aria-hidden="true">/</kbd>
             <button id="clear-query" class="clear-btn" type="button" hidden aria-label="清空搜索"><svg><use href="#close"/></svg></button>
           </label>
@@ -98,6 +98,7 @@
               <th>开始时间</th>
               <th>模型</th>
               <th>供应商 / 账号</th>
+              <th title="优先取 X-Forwarded-For；局域网 IP 通过系统解析反查主机名">访问 IP</th>
               <th>状态</th>
               <th>耗时</th>
               <th title="首 Token 延迟">TTFT</th>

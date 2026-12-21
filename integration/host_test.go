@@ -369,6 +369,28 @@ func TestCPA(t *testing.T) {
 		t.Fatal("本地文件账号请求失败", code)
 	}
 	p = l.page(t, 1, 0)
+	// 验证带 X-Forwarded-For 的请求会提取首个有效客户端 IP，无转发头时为空。
+	xffReq, err := http.NewRequestWithContext(context.Background(), "POST", l.url+chat, strings.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	xffReq.Header.Set("Authorization", "Bearer "+l.client)
+	xffReq.Header.Set("Content-Type", "application/json")
+	xffReq.Header.Set("X-Forwarded-For", "192.0.2.10, 198.51.100.1")
+	xffRes, err := l.http.Do(xffReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(xffRes.Body)
+	_ = xffRes.Body.Close()
+	if xffRes.StatusCode != 200 {
+		t.Fatal("带 X-Forwarded-For 请求失败", xffRes.StatusCode)
+	}
+	p = l.page(t, 2, 0)
+	if p.Items[0].ClientIP != "192.0.2.10" || p.Items[1].ClientIP != "" {
+		t.Fatalf("客户端 IP 提取异常: %+v", p.Items)
+	}
+	t.Log("已验证 X-Forwarded-For 客户端 IP 提取与直连空值")
 	code, b = l.get(management+"requests?viewer="+viewerA+"&accounts=1", l.admin)
 	var result struct {
 		Accounts map[string]struct {
@@ -379,11 +401,11 @@ func TestCPA(t *testing.T) {
 	if code != 200 || json.Unmarshal(b, &result) != nil || len(result.Accounts) != 1 || bytes.Contains(b, []byte("synthetic-only")) || bytes.Contains(b, []byte(mock.URL)) {
 		t.Fatal("账号目录范围或字段异常")
 	}
-	info := result.Accounts[p.Items[0].Account]
+	info := result.Accounts[p.Items[1].Account]
 	if info.Email != "demo+test@example.invalid" || info.Note != "测试账号" || info.Provider != "kimi" || info.Priority != 3 {
 		t.Fatal("未能按原始索引解析完整账号信息")
 	}
-	_, b = l.get(management+"detail?id="+p.Items[0].ID, l.admin)
+	_, b = l.get(management+"detail?id="+p.Items[1].ID, l.admin)
 	if bytes.Contains(b, []byte("example.invalid")) {
 		t.Fatal("账号邮箱不应写入请求详情")
 	}

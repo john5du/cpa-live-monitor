@@ -3,6 +3,8 @@ package cpa
 
 import (
 	"cmp"
+	"context"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -25,7 +27,12 @@ func Handler(w *monitor.Watchers) wire.Handler {
 }
 
 func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Handler {
+	return handlerWithLookup(w, fetch, nil)
+}
+
+func handlerWithLookup(w *monitor.Watchers, fetch func() (monitor.Catalog, error), lookup func(context.Context, string) ([]string, error)) wire.Handler {
 	prices := &pricing{fetch: fetch}
+	hosts := newHostResolver(time.Now, lookup)
 	return func(c *wire.Call) (*wire.Result, error) {
 		var out any
 		switch c.Method() {
@@ -55,6 +62,7 @@ func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Ha
 			}
 		case pluginabi.MethodPluginQuiesce:
 			w.Close()
+			hosts.Clear()
 			return nil, nil
 		case pluginabi.MethodManagementRegister:
 			out = routes()
@@ -66,7 +74,7 @@ func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Ha
 			if c.Borrow(&req) != nil {
 				return nil, wire.ErrInvalid
 			}
-			out = serve(w, prices, c.HostClient(), req.Method, req.Path, req.Query)
+			out = serve(w, prices, hosts, c.HostClient(), req.Method, req.Path, req.Query)
 		case pluginabi.MethodRequestInterceptBefore, pluginabi.MethodRequestInterceptAfter, pluginabi.MethodRequestComplete, pluginabi.MethodUsageHandle:
 			if s := w.Current(); s != nil {
 				observe(s, c, prices)
@@ -83,13 +91,17 @@ func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Ha
 type lifecycle struct {
 	RequestID, TraceID, SourceFormat, Model, RequestedModel string
 	Stream                                                  bool
+	Headers                                                 http.Header
 	Outcome                                                 string
 	StatusCode                                              int
 	StartedAt, CompletedAt                                  time.Time
 	Metadata                                                struct {
-		Selection string `json:"selection_id"`
-		Account   string `json:"selected_auth_index"`
-		Effort    string `json:"reasoning_effort"`
+		Selection        string `json:"selection_id"`
+		Account          string `json:"selected_auth_index"`
+		Effort           string `json:"reasoning_effort"`
+		ClientIP         string `json:"client_ip"`
+		ResolvedClientIP string `json:"resolved_client_ip"`
+		RemoteAddr       string `json:"remote_addr"`
 	}
 }
 
@@ -141,7 +153,8 @@ func observe(s *monitor.Store, c *wire.Call, prices *pricing) {
 		return
 	}
 	r := monitor.Request{ID: v.RequestID, Trace: v.TraceID, Requested: cmp.Or(v.RequestedModel, v.Model),
-		Protocol: v.SourceFormat, Stream: v.Stream, Effort: v.Metadata.Effort}
+		Protocol: v.SourceFormat, Stream: v.Stream, Effort: v.Metadata.Effort,
+		ClientIP: extractClientIP(v.Headers, v.Metadata.ClientIP, v.Metadata.ResolvedClientIP, v.Metadata.RemoteAddr)}
 	switch c.Method() {
 	case pluginabi.MethodRequestInterceptBefore:
 		s.Before(r)

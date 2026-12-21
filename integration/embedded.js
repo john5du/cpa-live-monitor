@@ -7,9 +7,10 @@ async page => {
   const viewport = page.viewportSize();
   const shell = new URL('/test-embedded', url).href;
   const account = '0123456789abcdef', email = 'very.long.synthetic.account+primary@example.invalid';
-  const row = {id:'1',account,model:'demo',status:'active',started_ms:Date.now(),attempts:[],
+  const row = {id:'1',account,client_ip:'192.168.1.25',model:'demo',status:'active',started_ms:Date.now(),attempts:[],
     metrics:{input:10000, output:100, cache_read:0, cache_rate:0, cost_usd:{input:0.01,cache_read:0,cache_write:0,output:0.001,total:0.011}}};
   const accounts = {[account]:{email, provider:'codex', auth_type:'oauth'}};
+  const hosts = {'192.168.1.25':'dev-box.lan'};
   const frame = page.frameLocator('iframe');
   const storageKey = 'cpa-live-monitor.managementKey';
   if (await page.evaluate(() => localStorage.length || sessionStorage.length)) throw new Error('请使用全新浏览器会话');
@@ -35,7 +36,7 @@ async page => {
       return route.fulfill({status:204});
     }
     return route.fulfill({json:path.endsWith('/detail') ? row :
-      {server_time_ms:Date.now(),active_count:1,total:1,items:[row],accounts}});
+      {server_time_ms:Date.now(),active_count:1,total:1,items:[row],accounts,hosts}});
   };
   await page.route(management, mock);
   async function clearOfHost(selector) {
@@ -62,8 +63,8 @@ async page => {
       if (await frame.locator('.toolbar').evaluate(el => el.scrollWidth > el.clientWidth)) {
         throw new Error(`操作按钮在 ${width}px 超出工具栏`);
       }
-      if (await frame.locator('td:nth-child(10)').textContent() !== '0.0%' ||
-          await frame.locator('td:nth-child(11)').textContent() !== '$0.0110' ||
+      if (await frame.locator('td:nth-child(11)').textContent() !== '0.0%' ||
+          await frame.locator('td:nth-child(12)').textContent() !== '$0.0110' ||
           (width <= 960 && await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth))) {
         throw new Error(`缓存率或预估成本在 ${width}px 未正常显示`);
       }

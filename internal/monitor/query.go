@@ -31,6 +31,7 @@ type Row struct {
 	Stream     bool   `json:"stream"`
 	Provider   string `json:"provider"`
 	Account    string `json:"account"`
+	ClientIP   string `json:"client_ip,omitempty"`
 	Status     string `json:"status"`
 	Code       *int64 `json:"code"`
 	Incomplete bool   `json:"incomplete"`
@@ -44,7 +45,7 @@ type Detail struct {
 
 func (e *entry) snapshot() Row {
 	r := Row{ID: e.id, Start: e.start.UnixMilli(), Requested: e.requested, Protocol: e.protocol,
-		Stream: e.stream, Status: e.status, Incomplete: e.incomplete, Effort: e.effort}
+		Stream: e.stream, Status: e.status, Incomplete: e.incomplete, Effort: e.effort, ClientIP: e.clientIP}
 	// 这些指针发布后不可变；只深拷贝命中分页的记录，避免在锁内为整张表分配。
 	r.Code, r.End, r.Duration = e.code, e.end, e.duration
 	if n := len(e.attempts); n > 0 && !e.truncated {
@@ -138,6 +139,25 @@ func (s *Store) AccountIndexes(rows []Row, detailID string) map[string]bool {
 	return indexes
 }
 
+// ClientIPs 只收集当前页和已打开详情中的客户端 IP。
+func (s *Store) ClientIPs(rows []Row, detailID string) map[string]bool {
+	ips := make(map[string]bool)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	add := func(id string) {
+		if e := s.rows[id]; e != nil && e.clientIP != "" {
+			ips[e.clientIP] = true
+		}
+	}
+	for _, r := range rows {
+		add(r.ID)
+	}
+	if detailID != "" {
+		add(detailID)
+	}
+	return ips
+}
+
 func (s *Store) List(q Query) Page {
 	s.mu.Lock()
 	now := s.now()
@@ -152,7 +172,7 @@ func (s *Store) List(q Query) Page {
 	s.mu.Unlock()
 	if term := strings.ToLower(strings.TrimSpace(q.Search)); term != "" {
 		rows = slices.DeleteFunc(rows, func(r Row) bool {
-			return !strings.Contains(strings.ToLower(strings.Join([]string{r.Requested, r.Model, r.Provider, r.Account}, " ")), term)
+			return !strings.Contains(strings.ToLower(strings.Join([]string{r.Requested, r.Model, r.Provider, r.Account, r.ClientIP}, " ")), term)
 		})
 	}
 	slices.SortFunc(rows, func(a, b Row) int {
