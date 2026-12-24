@@ -1,8 +1,11 @@
 package cpa
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,6 +35,8 @@ func routes() registrationRoutes {
 			{Method: "PUT", Path: api + "watch"},
 			{Method: "DELETE", Path: api + "watch"},
 			{Method: "POST", Path: api + "prices"},
+			{Method: "GET", Path: api + "settings"},
+			{Method: "PUT", Path: api + "settings"},
 			{Method: "GET", Path: api + "requests"},
 			{Method: "GET", Path: api + "detail"},
 		},
@@ -78,7 +83,20 @@ type pageResponse struct {
 	Hosts    map[string]string        `json:"hosts,omitempty"`
 }
 
-func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.HostClient, method, path string, q url.Values) pluginapi.ManagementResponse {
+type settingsResponse struct {
+	PriceAliases map[string]string `json:"price_aliases"`
+	CloudModels  []string          `json:"cloud_models,omitempty"`
+}
+
+func settingsPayload(prices *pricing) []byte {
+	body, _ := json.Marshal(settingsResponse{
+		PriceAliases: prices.aliasSnapshot(),
+		CloudModels:  prices.cloudModels(),
+	})
+	return body
+}
+
+func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.HostClient, method, path string, q url.Values, body []byte) pluginapi.ManagementResponse {
 	h := http.Header{"Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
 	res := pluginapi.ManagementResponse{StatusCode: 404, Headers: h}
 	if path == api+"watch" {
@@ -94,6 +112,41 @@ func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.
 		if status == http.StatusOK {
 			h.Set("Content-Type", "application/json; charset=utf-8")
 			res.Body, _ = json.Marshal(map[string]int{"models": count})
+		}
+		return res
+	}
+	if path == api+"settings" {
+		h.Set("Content-Type", "application/json; charset=utf-8")
+		switch method {
+		case "GET":
+			res.Body = settingsPayload(prices)
+			res.StatusCode = 200
+		case "PUT":
+			if len(body) > maxSettingsBytes {
+				res.StatusCode = http.StatusRequestEntityTooLarge
+				return res
+			}
+			var req struct {
+				PriceAliases map[string]string `json:"price_aliases"`
+			}
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&req) != nil || req.PriceAliases == nil || dec.Decode(&struct{}{}) != io.EOF {
+				res.StatusCode = http.StatusBadRequest
+				return res
+			}
+			if err := prices.saveAliases(req.PriceAliases); err != nil {
+				if errors.Is(err, errInvalidSettings) {
+					res.StatusCode = http.StatusBadRequest
+				} else {
+					res.StatusCode = http.StatusInternalServerError
+				}
+				return res
+			}
+			res.Body = settingsPayload(prices)
+			res.StatusCode = 200
+		default:
+			res.StatusCode = http.StatusNotFound
 		}
 		return res
 	}

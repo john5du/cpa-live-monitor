@@ -40,21 +40,22 @@ func (c Catalog) Lookup(model string) []PriceTier {
 
 // Cost 只表示一次尝试的文本 Token 等价成本，不是实际扣费。
 type Cost struct {
-	Input  float64 `json:"input"`
-	Read   float64 `json:"cache_read"`
-	Write  float64 `json:"cache_write"`
-	Output float64 `json:"output"`
-	Total  float64 `json:"total"`
-	Custom bool    `json:"custom,omitempty"`
-	Cloud  bool    `json:"cloud,omitempty"`
+	Input    float64 `json:"input"`
+	Read     float64 `json:"cache_read"`
+	Write    float64 `json:"cache_write"`
+	Output   float64 `json:"output"`
+	Total    float64 `json:"total"`
+	Custom   bool    `json:"custom,omitempty"`
+	Cloud    bool    `json:"cloud,omitempty"`
+	PricedAs string  `json:"priced_as,omitempty"`
 }
 
-func (u Usage) unitPrice(input int64) (Price, bool) {
+func (u Usage) unitPrice(billModel string, input int64) (Price, bool) {
 	if u.CustomPrice != nil {
 		return *u.CustomPrice, true
 	}
 	if len(u.CloudPrices) == 0 {
-		model := strings.TrimPrefix(strings.ToLower(u.Model), "models/")
+		model := strings.TrimPrefix(strings.ToLower(billModel), "models/")
 		p, ok := standardPrice(model, input)
 		if strings.HasPrefix(model, "claude-") {
 			p.Write = 1.25 * p.Input
@@ -111,13 +112,17 @@ func (u Usage) estimate() (*float64, *Cost) {
 	if u.NonText || u.Model == "" {
 		return &rate, nil
 	}
-	price, ok := u.unitPrice(input)
+	billModel := u.Model
+	if u.PriceModel != "" {
+		billModel = u.PriceModel
+	}
+	price, ok := u.unitPrice(billModel, input)
 	if !ok {
 		return &rate, nil
 	}
 	write := float64(u.Write) * price.Write
 	if u.CustomPrice == nil && (u.Write != 0 || u.Write5m != 0 || u.Write1h != 0) {
-		model := strings.TrimPrefix(strings.ToLower(u.Model), "models/")
+		model := strings.TrimPrefix(strings.ToLower(billModel), "models/")
 		if strings.HasPrefix(model, "claude-") {
 			// Claude 的缓存写入单价对应 5 分钟，1 小时按普通输入的两倍估算。
 			if u.Write5m < 0 || u.Write1h < 0 || u.Write5m != u.Write-u.Write1h {
@@ -135,6 +140,9 @@ func (u Usage) estimate() (*float64, *Cost) {
 		Output: float64(output) * price.Output / 1e6,
 		Custom: u.CustomPrice != nil,
 		Cloud:  u.CustomPrice == nil && len(u.CloudPrices) > 0,
+	}
+	if u.PriceModel != "" && u.PriceModel != u.Model {
+		c.PricedAs = u.PriceModel
 	}
 	c.Total = c.Input + c.Read + c.Write + c.Output
 	return &rate, c

@@ -47,6 +47,7 @@ type Usage struct {
 	NonText                                                          bool
 	CustomPrice                                                      *Price
 	CloudPrices                                                      []PriceTier
+	PriceModel                                                       string
 }
 
 type Metrics struct {
@@ -565,6 +566,7 @@ func (s *Store) Use(u Usage) {
 	u.Account = s.key("account", u.Account)
 	u.AuthType = AuthType(u.AuthType)
 	u.Model = label(u.Model)
+	u.PriceModel = label(u.PriceModel)
 	u.Provider = label(u.Provider)
 	u.Effort = effort(u.Effort)
 	s.mu.Lock()

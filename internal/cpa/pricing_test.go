@@ -142,12 +142,12 @@ func TestConcurrentPriceUpdate(t *testing.T) {
 	if _, status := p.refresh(); status != 409 {
 		t.Error("并发更新应直接返回冲突")
 	}
-	_, before := p.lookup("gpt-demo")
+	_, before, _ := p.lookup("gpt-demo")
 	close(release)
 	if <-result != 200 {
 		t.Fatal("手动更新失败")
 	}
-	_, after := p.lookup("gpt-demo")
+	_, after, _ := p.lookup("gpt-demo")
 	if len(before) != 1 || before[0].Input != 1 || len(after) != 1 || after[0].Input != 2 {
 		t.Fatal("更新期间应继续读取旧价，成功后切换到新价")
 	}

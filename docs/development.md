@@ -16,7 +16,8 @@
 
 ## 缓存与费用口径
 
-- [CPA 适配](../internal/cpa/pricing.go)优先按执行器、其次按供应商确定计数口径。只在插件注册或重新配置时解析 `prices`，按实例原子替换只读价表。请求路径不读取配置文件，不请求价格服务。
+- [CPA 适配](../internal/cpa/pricing.go)优先按执行器、其次按供应商确定计数口径。只在插件注册或重新配置时解析 `prices` 和 `settings_file`，按实例原子替换只读价表与计费别名；别名保存在 `live-monitor-settings.json`（默认位于 CPA 工作目录，可用 `settings_file` 指定），保存前校验模型名、自引用与循环。请求路径只读原子指针，不读取配置文件，不请求价格服务。
+- [设置接口](../internal/cpa/settings.go)通过管理接口 `GET/PUT settings` 读取和保存计费别名（请求体上限 64 KiB，别名最多 256 条，写入失败返回 500）；保存成功仅影响后续用量。计费别名优先查原模型自定义单价，其次解析到目标模型的自定义/云端/内置价，成本记录 `priced_as` 标识实际计价模型。
 - [手动更新](../internal/pricefeed/catalog.go)只由管理接口 `POST prices` 触发，固定下载 [Models.dev 公开目录](https://models.dev/api.json)，不跟随重定向，超时 15 秒，解压后上限 16 MiB。仅选取 GPT、Claude、Gemini、DeepSeek、Grok、Kimi、Qwen 原厂目录中可用的文本报价和上下文分档。成功后原子替换内存价表并返回模型数 `models`；并发更新返回 409，下载或解析失败返回 502，均不覆盖原价表。
 - [用量估算](../internal/monitor/pricing.go)随每次成功关联的用量生成，使用收到用量时的单价。`metrics.cache_rate` 是 0 到 1 的比例；`metrics.cost_usd` 包含四项费用和 `total`，自定义价格标记 `custom: true`，下载的价格标记 `cloud: true`，否则为内置价。无法计算时相应字段为 `null`。归一化后普通输入不含缓存读写，Gemini 的独立推理量计入输出，OpenAI 和 Claude 的输出不重复加推理。Claude 非自定义价区分 5 分钟和 1 小时写入。
 - 内置标准文本价格快照核对日期：2026-12-20。来源：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[模型目录](https://developers.openai.com/api/docs/models/)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing)。更新价表时核对模型快照、上下文分档和限时价格，并同步测试与日期。插件不会自动跟踪后续调价。
@@ -34,6 +35,8 @@ git diff --cached --check
 ```
 
 `make check` 检查格式、依赖、版本和清单，运行 vet、单元测试与竞态检测。它不启动 CPA 或浏览器。提交标题使用 `type: 中文描述`，例如 `fix: 避免取消请求重复计数`。可选的[提交钩子](../.githooks/commit-msg)需要 Perl，确认没有其他钩子后可运行 `git config --local core.hooksPath .githooks` 启用。
+
+只检查页面外观时，可运行 `python3 scripts/preview.py`，打开打印的 `127.0.0.1` 地址并输入任意密钥。脚本直接读取 `internal/web` 的当前文件，用合成数据模拟管理接口，不加载插件、不连接 CPA；可用 `PORT=...` 改端口。
 
 ## 构建与集成测试
 

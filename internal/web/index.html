@@ -26,6 +26,7 @@
     <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3.5h.01"/></symbol>
     <symbol id="reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="settings-icon" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   </svg>
   <main>
     <header>
@@ -86,6 +87,7 @@
           <button id="reset-filters" class="btn-ghost" type="button" hidden title="清除搜索与状态筛选"><svg aria-hidden="true"><use href="#reset"/></svg><span>重置</span></button>
         </div>
         <div class="actions">
+          <button id="open-settings" class="icon-btn" type="button" title="设置" aria-label="设置" aria-haspopup="dialog"><svg><use href="#settings-icon"/></svg></button>
           <button id="update-prices" class="btn-ghost" type="button" title="从 Models.dev 更新模型价格，仅用于后续用量"><svg aria-hidden="true"><use href="#price-tag"/></svg><span>更新价格</span></button>
           <span class="toolbar-sep" aria-hidden="true"></span>
           <button id="toggle" class="btn-secondary" type="button" aria-pressed="false" title="暂停或恢复自动刷新 (P)"><svg><use href="#pause"/></svg><span>暂停</span></button>
@@ -153,5 +155,31 @@
       </div>
     </section>
   </main>
+  <div id="settings-backdrop" class="settings-backdrop" hidden></div>
+  <section id="settings" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <header class="settings-header">
+      <h2 id="settings-title">设置</h2>
+      <button id="settings-close" class="icon-btn" type="button" title="关闭设置 (Esc)" aria-label="关闭设置"><svg><use href="#close"/></svg></button>
+    </header>
+    <div class="settings-body">
+      <section class="settings-section">
+        <div class="settings-copy">
+          <h3>计费别名</h3>
+          <p>为没有价格的模型指定按另一个模型的单价估算，仅用于之后收到的用量。</p>
+        </div>
+        <div id="alias-list" class="alias-list"></div>
+        <button id="alias-add" class="btn-secondary settings-add" type="button">添加别名</button>
+        <p id="alias-hint" class="settings-hint"></p>
+        <datalist id="cloud-models"></datalist>
+      </section>
+    </div>
+    <div class="settings-footer">
+      <p id="settings-status" class="settings-status" role="status"></p>
+      <div class="actions">
+        <button id="settings-cancel" class="btn-ghost" type="button">取消</button>
+        <button id="settings-save" class="primary" type="button">保存</button>
+      </div>
+    </div>
+  </section>
 </body>
 </html>

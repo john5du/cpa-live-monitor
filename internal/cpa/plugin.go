@@ -31,17 +31,19 @@ func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Ha
 }
 
 func handlerWithLookup(w *monitor.Watchers, fetch func() (monitor.Catalog, error), lookup func(context.Context, string) ([]string, error)) wire.Handler {
-	prices := &pricing{fetch: fetch}
+	prices := &pricing{fetch: fetch, file: defaultSettingsFile}
 	hosts := newHostResolver(time.Now, lookup)
 	return func(c *wire.Call) (*wire.Result, error) {
 		var out any
 		switch c.Method() {
 		case pluginabi.MethodPluginRegister, pluginabi.MethodPluginReconfigure:
-			table, err := readPrices(c)
+			table, file, err := readConfig(c)
 			if err != nil {
 				return nil, err
 			}
-			prices.custom.Store(&table)
+			if err := prices.configure(table, file); err != nil {
+				return nil, wire.ErrInvalid
+			}
 			out = registration{
 				Schema: pluginabi.SchemaVersion,
 				Metadata: pluginapi.Metadata{
@@ -70,11 +72,12 @@ func handlerWithLookup(w *monitor.Watchers, fetch func() (monitor.Catalog, error
 			var req struct {
 				Method, Path string
 				Query        url.Values
+				Body         []byte
 			}
 			if c.Borrow(&req) != nil {
 				return nil, wire.ErrInvalid
 			}
-			out = serve(w, prices, hosts, c.HostClient(), req.Method, req.Path, req.Query)
+			out = serve(w, prices, hosts, c.HostClient(), req.Method, req.Path, req.Query, req.Body)
 		case pluginabi.MethodRequestInterceptBefore, pluginabi.MethodRequestInterceptAfter, pluginabi.MethodRequestComplete, pluginabi.MethodUsageHandle:
 			if s := w.Current(); s != nil {
 				observe(s, c, prices)
@@ -136,12 +139,12 @@ func observe(s *monitor.Store, c *wire.Call, prices *pricing) {
 			// 聚合数不能区分读取和写入，避免误报零命中或按普通输入估价。
 			read = -1
 		}
-		price, tiers := prices.lookup(model)
+		price, tiers, pricedAs := prices.lookup(model)
 		s.Use(monitor.Usage{RequestedAt: u.RequestedAt, ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
 			Provider: u.Provider, Model: model, Account: u.AuthIndex, AuthType: u.AuthType,
 			Effort: u.ReasoningEffort, Failed: u.Failed, TTFT: u.TTFT, Latency: u.Latency,
 			Input: d.InputTokens, Output: d.OutputTokens, Total: d.TotalTokens,
-			Format: tokenFormat(u.Provider, u.ExecutorType), CustomPrice: price, CloudPrices: tiers,
+			Format: tokenFormat(u.Provider, u.ExecutorType), CustomPrice: price, CloudPrices: tiers, PriceModel: pricedAs,
 			Write5m: tokens(d.CacheCreation5mTokens), Write1h: tokens(d.CacheCreation1hTokens),
 			NonText: hasMedia(d.ImageInputTokens, d.AudioInputTokens, d.VideoInputTokens, d.FileInputTokens,
 				d.ImageOutputTokens, d.AudioOutputTokens, d.CachedImageTokens, d.CachedAudioTokens),

@@ -25,11 +25,14 @@ func TestEstimate(t *testing.T) {
 		{"兼容接口自定义固定价格", Usage{Format: OpenAITokens, Model: "demo", Input: 1000, Write: 200, Read: 500, Output: 100, CustomPrice: &Price{Input: 2, Write: 3, Read: .1, Output: 4}}, .5,
 			Cost{Input: .0006, Read: .00005, Write: .0006, Output: .0004, Total: .00165, Custom: true}},
 		{"明确的零单价", Usage{Format: OpenAITokens, Model: "gpt-5", Input: 100, CustomPrice: &Price{}}, 0, Cost{Custom: true}},
+		{"计费别名使用目标内置价", Usage{Format: OpenAITokens, Model: "alias-demo", PriceModel: "gpt-5", Input: 1_000_000, Read: 400_000, Output: 100_000}, .4,
+			Cost{Input: .75, Read: .05, Output: 1, Total: 1.8, PricedAs: "gpt-5"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rate, got := tc.u.estimate()
 			want := tc.want
-			if rate == nil || *rate != tc.rate || got == nil || got.Custom != want.Custom || math.Abs(got.Input-want.Input) > 1e-12 ||
+			if rate == nil || *rate != tc.rate || got == nil || got.Custom != want.Custom || got.PricedAs != want.PricedAs ||
+				math.Abs(got.Input-want.Input) > 1e-12 ||
 				math.Abs(got.Read-want.Read) > 1e-12 || math.Abs(got.Write-want.Write) > 1e-12 ||
 				math.Abs(got.Output-want.Output) > 1e-12 || math.Abs(got.Total-want.Total) > 1e-12 {
 				t.Fatalf("rate=%v cost=%+v, want %v %+v", rate, got, tc.rate, want)
