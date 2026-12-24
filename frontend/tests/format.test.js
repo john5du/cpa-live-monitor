@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {accountName, duration, hitTone, lookup, money, number, offsetLabel, percent, time} from '../src/lib/format.js';
+import {accountName, duration, hitTone, lookup, money, number, offsetLabel, percent, speed, time, tokenSpeed} from '../src/lib/format.js';
 
 test('格式化缺失值', () => {
   assert.equal(time(null), '—');
@@ -28,6 +28,21 @@ test('耗时与偏移', () => {
   assert.equal(offsetLabel(-1), '');
   assert.equal(offsetLabel(250), '+250 ms');
   assert.equal(offsetLabel(1250), '+1.25 s');
+});
+
+test('生成速度', () => {
+  assert.equal(tokenSpeed(200, 5000, 1000), 50);
+  assert.equal(tokenSpeed(200, 5000, 0), null);
+  assert.equal(tokenSpeed(200, 5000, null), null);
+  assert.equal(tokenSpeed(200, 5000, 5000), null);
+  assert.equal(tokenSpeed(200, 5000, 6000), null);
+  assert.equal(tokenSpeed(0, 5000, 1000), null);
+  assert.equal(tokenSpeed(null, 5000, 1000), null);
+  assert.equal(tokenSpeed(200, null, 1000), null);
+  assert.equal(speed(null), '—');
+  assert.equal(speed(0.01), '<0.1 tok/s');
+  assert.equal(speed(50), '50 tok/s');
+  assert.equal(speed(66.666), '66.7 tok/s');
 });
 
 test('账号与映射查询', () => {

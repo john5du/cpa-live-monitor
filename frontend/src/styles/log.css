@@ -410,6 +410,14 @@ td strong.mono { font-size: 12.5px; letter-spacing: -0.015em; }
   font-size: 11px;
   color: var(--text-tertiary);
 }
+.tok-speed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
 .cache-rate {
   font-size: 11px;
   font-weight: 600;

@@ -1,5 +1,5 @@
 <script>
-  import {authTypes, duration, money, number, percent, time, accountName, hitTone, lookup} from '../lib/format.js';
+  import {authTypes, duration, money, number, percent, speed, time, tokenSpeed, accountName, hitTone, lookup} from '../lib/format.js';
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
   import ModelCopy from './ModelCopy.svelte';
@@ -31,8 +31,9 @@
     ? `总耗时 ${duration(item.duration_ms)} / TTFT ${duration(ttft)}`
     : `总耗时 ${duration(item.duration_ms)}`);
 
+  let speedText = $derived(speed(tokenSpeed(m?.output, m?.latency_ms, m?.ttft_ms)));
   let usageTitle = $derived(m
-    ? `输入 ${number(m.input)} · 输出 ${number(m.output)} · 缓存读取 ${number(m.cache_read)} · 缓存率 ${percent(m.cache_rate)}`
+    ? `输入 ${number(m.input)} · 输出 ${number(m.output)} · 缓存读取 ${number(m.cache_read)} · 缓存率 ${percent(m.cache_rate)}${speedText === '—' ? '' : ` · 生成速度 ${speedText}`}`
     : '');
   let costText = $derived(money(m?.cost_usd?.total));
 
@@ -81,6 +82,9 @@
             <SvgBar segments={[{value: m.cache_rate, cls: `seg-cache-${hitTone(m.cache_rate)}`}]} total={1} css="mini-bar" viewWidth={28} viewHeight={4} />
           {/if}
         </div>
+        {#if speedText !== '—'}
+          <div class="tok-speed" title="输出 Token ÷ (耗时 - TTFT)"><span class="tok-tag">速</span><span class="mono">{speedText}</span></div>
+        {/if}
       </div>
     {/if}
   </td>

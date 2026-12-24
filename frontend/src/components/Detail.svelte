@@ -1,5 +1,5 @@
 <script>
-  import {accountName, accountStates, authTypes, duration, hitTone, lookup, money, number, offsetLabel, percent, statuses, time} from '../lib/format.js';
+  import {accountName, accountStates, authTypes, duration, hitTone, lookup, money, number, offsetLabel, percent, speed, statuses, time, tokenSpeed} from '../lib/format.js';
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
   import SvgBar from './SvgBar.svelte';
@@ -54,6 +54,8 @@
     return `${scope}按${lead}${basis}估算文本 Token 费用（美元），非实际扣费。`;
   });
 
+  let speedText = $derived(speed(tokenSpeed(m?.output, m?.latency_ms, m?.ttft_ms)));
+
   let events = $derived.by(() => {
     const list = [{at: d.started_ms, title: '请求开始', note: new Date(d.started_ms).toLocaleDateString('zh-CN'), cls: 'ev-start', chips: null}];
     (d.attempts || []).forEach((a, i) => {
@@ -75,6 +77,8 @@
         `缓存读取 ${number(u.cache_read)}`
       ];
       if (u.cache_rate != null) chips.push(`缓存率 ${percent(u.cache_rate)}`);
+      const rate = tokenSpeed(u.output, u.latency_ms, u.ttft_ms);
+      if (rate != null) chips.push(`生成速度 ${speed(rate)}`);
       if (u.cost_usd) chips.push(`预估成本 ${money(u.cost_usd.total)}`);
       if (u.effort) chips.push(`思考强度 ${u.effort}`);
       list.push({
@@ -123,6 +127,10 @@
     <div class="kpi-card">
       <span class="kpi-label">首字延迟</span>
       <span class={['kpi-value', ttftText === '—' && 'empty-val']}>{ttftText}</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">生成速度</span>
+      <span class={['kpi-value', speedText === '—' && 'empty-val']} title="输出 Token ÷ (耗时 - TTFT)">{speedText}</span>
     </div>
     <div class="kpi-card">
       <span class="kpi-label">预估成本</span>

@@ -26,6 +26,7 @@ async page => {
   };
   const usage = {
     input:0, output:200, cache_read:9000, cache_write:1000, reasoning:90, cache_rate:0.9,
+    ttft_ms:1000, latency_ms:5000,
     cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945, cloud:true}
   };
   const hosts = {'192.168.1.25':'dev-box.lan'};
@@ -101,6 +102,7 @@ async page => {
     const rates = el('tbody .cache-rate'), costs = el('tbody .cost-val');
     check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
+    check(await el('tbody .tok-speed').first().textContent() === '速50 tok/s', '列表未显示生成速度');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const modelCopy = el('tbody td:nth-child(2) .model-copy').first();
@@ -160,7 +162,7 @@ async page => {
       (await el('#detail').innerText()).includes('Models.dev') &&
       (await el('.cost-list dd').allTextContents()).join() === '$0.0000,$0.0027,$0.00375,$0.0030', '详情费用拆分有误');
     const timeline = await el('#detail ol').textContent();
-    check(timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
+    check(timeline.includes('生成速度 50 tok/s') && timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
     check([first, '备用账号', last, email].every(v => timeline.includes(v)), '切换账号时未逐次展示账号');
     mode = 'denied';
     await el('#key').waitFor({timeout:4000});
