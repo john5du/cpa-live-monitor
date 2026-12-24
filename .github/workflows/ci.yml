@@ -45,7 +45,7 @@ jobs:
           cache: false
       - name: Check source and metadata
         run: |
-          node --check internal/web/app.js
+          for f in internal/web/app.js internal/web/js/*.js; do node --check "$f"; done
           node --check integration/browser.js
           node --check integration/embedded.js
           make check
