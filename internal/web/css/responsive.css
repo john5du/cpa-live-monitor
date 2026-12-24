@@ -28,7 +28,8 @@
   .inspector,
   .inspector-backdrop,
   .settings-panel,
-  .settings-backdrop {
+  .settings-backdrop,
+  .toast {
     animation: none !important;
   }
   button, input, select, tbody tr, td button {

@@ -10,6 +10,41 @@ export function node(tag, text, css) {
   return el;
 }
 
+let toastTimer;
+
+export function toast(message) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 1800);
+}
+
+export async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  const field = node('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.className = 'copy-buffer';
+  field.setAttribute('aria-hidden', 'true');
+  field.tabIndex = -1;
+  document.body.append(field);
+  field.select();
+  field.setSelectionRange(0, field.value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {}
+  field.remove();
+  return copied;
+}
+
 export function svgEl(tag, attrs) {
   const el = document.createElementNS(svgNS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));

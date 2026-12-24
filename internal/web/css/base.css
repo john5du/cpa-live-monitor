@@ -270,6 +270,36 @@ svg {
   font-weight: 400;
 }
 
+.copy-buffer {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  z-index: 50;
+  transform: translateX(-50%);
+  max-width: min(90vw, 520px);
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  background: var(--text-primary);
+  color: var(--bg-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  animation: fade-in 140ms ease;
+}
+
 small, p, footer, #empty, .sub {
   color: var(--text-secondary);
   font-size: 12px;

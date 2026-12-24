@@ -1,4 +1,4 @@
-import {node, svgBar} from './dom.js';
+import {copyText, node, svgBar, toast} from './dom.js';
 import {authTypes, duration, money, number, percent, statuses, time} from './format.js';
 
 export function setMetric(el, formatted) {
@@ -56,7 +56,23 @@ export function effortBadge(level) {
 
 function modelCell(cell, requested, actual, eff) {
   const head = node('div', null, 'model-head');
-  head.append(requested ? node('strong', requested, 'mono') : node('span', '—', 'empty-val'));
+  if (requested) {
+    const copy = node('button', requested, 'model-copy mono');
+    copy.type = 'button';
+    copy.title = '点击复制模型名';
+    copy.setAttribute('aria-label', `复制模型名 ${requested}`);
+    copy.onclick = event => {
+      event.stopPropagation();
+      copyText(requested).then(copied => {
+        copy.classList.toggle('is-copied', copied);
+        toast(copied ? `已复制模型名：${requested}` : '复制失败，请手动选择模型名');
+        if (copied) setTimeout(() => copy.classList.remove('is-copied'), 1200);
+      });
+    };
+    head.append(copy);
+  } else {
+    head.append(node('span', '—', 'empty-val'));
+  }
   const tag = effortBadge(eff);
   if (tag) head.append(tag);
   cell.replaceChildren(head);

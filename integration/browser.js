@@ -102,6 +102,13 @@ async page => {
     check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const modelCopy = el('tbody td:nth-child(2) .model-copy').first();
+    check(await modelCopy.textContent() === 'demo' && await modelCopy.getAttribute('title') === '点击复制模型名', '模型名复制按钮缺失');
+    await modelCopy.click();
+    await el('#toast').filter({hasText:'已复制模型名：demo'}).waitFor({timeout:3000});
+    check(await page.evaluate(() => navigator.clipboard.readText()) === 'demo', '点击模型名未复制模型名');
+    check(await el('#inspector').isHidden(), '点击模型名不应打开详情');
     await el('#toggle').click();
     const initial = requests;
     await wait(1200);

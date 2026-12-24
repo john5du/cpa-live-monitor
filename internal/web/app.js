@@ -124,7 +124,7 @@ function makeRow(id) {
   const tr = node('tr');
   tr.tabIndex = 0;
   for (let i = 0; i < columns; i++) tr.insertCell();
-  const btn = node('button');
+  const btn = node('button', null, 'row-open');
   btn.type = 'button';
   btn.tabIndex = -1;
   btn.setAttribute('aria-label', '查看请求详情');
@@ -132,6 +132,7 @@ function makeRow(id) {
   tr.lastElementChild.append(btn);
   tr.onclick = () => openDetail(id);
   tr.onkeydown = event => {
+    if (event.target !== tr) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openDetail(id);
