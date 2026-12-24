@@ -80,7 +80,7 @@ func readPrices(c *wire.Call) (priceTable, error) {
 // 优先看执行器：OpenAI 兼容路由可能使用自定义供应商名，不能按模型猜口径。
 func tokenFormat(provider, executor string) monitor.TokenFormat {
 	switch executor {
-	case "OpenAICompatExecutor", "CodexExecutor", "CodexAutoExecutor", "CodexWebsocketsExecutor":
+	case "OpenAICompatExecutor", "CodexExecutor", "CodexAutoExecutor", "CodexWebsocketsExecutor", "plugin:workbuddy":
 		return monitor.OpenAITokens
 	case "ClaudeExecutor":
 		return monitor.ClaudeTokens
@@ -88,7 +88,7 @@ func tokenFormat(provider, executor string) monitor.TokenFormat {
 		return monitor.GeminiTokens
 	}
 	switch strings.ToLower(provider) {
-	case "openai", "openai-compatibility", "codex", "xai", "grok", "kimi", "qwen", "deepseek", "openrouter":
+	case "openai", "openai-compatibility", "codex", "xai", "grok", "kimi", "qwen", "deepseek", "openrouter", "workbuddy":
 		return monitor.OpenAITokens
 	case "claude", "anthropic":
 		return monitor.ClaudeTokens

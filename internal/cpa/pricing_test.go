@@ -107,6 +107,23 @@ func TestUsagePricing(t *testing.T) {
 	}
 }
 
+func TestTokenFormat(t *testing.T) {
+	for _, tc := range []struct {
+		provider, executor string
+		want               monitor.TokenFormat
+	}{
+		{"custom", "plugin:workbuddy", monitor.OpenAITokens},
+		{"workbuddy", "", monitor.OpenAITokens},
+		{"custom", "ClaudeExecutor", monitor.ClaudeTokens},
+		{"custom", "GeminiExecutor", monitor.GeminiTokens},
+		{"unknown", "UnknownExecutor", monitor.UnknownTokens},
+	} {
+		if got := tokenFormat(tc.provider, tc.executor); got != tc.want {
+			t.Errorf("tokenFormat(%q, %q) = %v, want %v", tc.provider, tc.executor, got, tc.want)
+		}
+	}
+}
+
 func TestConcurrentPriceUpdate(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	p := &pricing{fetch: func() (monitor.Catalog, error) {
