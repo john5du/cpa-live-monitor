@@ -1,21 +1,28 @@
-.PHONY: check fmt-check linux-amd64 package integration integration-linux-amd64
+.PHONY: check fmt-check frontend linux-amd64 package integration integration-linux-amd64
 
 export GOWORK := off
 
-check: fmt-check
+check: frontend fmt-check
 	go mod tidy -diff
 	go mod verify
 	go vet ./...
 	go vet -tags integration ./integration
 	go test ./...
 	go test -race ./...
+	node --test frontend/tests/*.test.js
+	node --check integration/browser.js
+	node --check integration/embedded.js
+
+# 重新安装依赖并构建嵌入到 internal/web/dist 的静态资源，产物不入库。
+frontend:
+	cd frontend && npm ci --no-audit --no-fund && npm run build
 
 fmt-check:
 	@files="$$(gofmt -l *.go cmd internal integration)" || exit 1; \
 	if [ -n "$$files" ]; then printf '请先执行 gofmt：\n%s\n' "$$files"; exit 1; fi
 
 # 原生 Linux amd64 使用系统编译器；跨平台需通过 CC 指定目标 glibc 工具链。
-linux-amd64:
+linux-amd64: frontend
 	CGO_ENABLED=0 go test -count=1 .
 	mkdir -p dist
 	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -trimpath -buildvcs=false -buildmode=c-shared -ldflags='-s -w' -o dist/live-monitor.so ./cmd/live-monitor

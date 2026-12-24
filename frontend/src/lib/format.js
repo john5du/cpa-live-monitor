@@ -28,3 +28,7 @@ export function percent(rate) {
 
 export const duration = ms => ms == null ? '—' : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms/1000).toFixed(2)} s` : `${Math.floor(ms/60000)} 分 ${Math.floor(ms/1000)%60} 秒`;
 export const offsetLabel = ms => ms < 0 ? '' : ms < 1000 ? `+${ms} ms` : `+${(ms/1000).toFixed(2)} s`;
+
+export const accountName = info => info?.email || info?.note || info?.label;
+export const hitTone = rate => rate >= 0.8 ? 'high' : rate >= 0.5 ? 'mid' : 'low';
+export const lookup = (obj, key) => key && Object.hasOwn(obj, key) ? obj[key] : undefined;

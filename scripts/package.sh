@@ -29,6 +29,12 @@ go_license="$goroot/LICENSE"
 if [[ ! -f "$go_license" && "$goroot" == */libexec ]]; then go_license="$goroot/../LICENSE"; fi
 cp "$go_license" "$stage/licenses/Go-LICENSE"
 cp "$goroot/PATENTS" "$stage/licenses/Go-PATENTS"
+svelte_license="frontend/node_modules/svelte/LICENSE.md"
+if [[ ! -f "$svelte_license" ]]; then
+  echo '缺少 Svelte 许可文件，请先执行 make frontend' >&2
+  exit 1
+fi
+cp "$svelte_license" "$stage/licenses/npm_svelte-LICENSE"
 while read -r module; do
   dir=$(go list -m -f '{{.Dir}}' "$module")
   prefix="$stage/licenses/${module//\//_}"

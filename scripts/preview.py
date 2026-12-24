@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""本地页面预览：只读取 internal/web 静态文件并用合成数据模拟管理接口。"""
+"""本地页面预览：读取 internal/web/dist 构建后的静态文件并用合成数据模拟管理接口。"""
 import json
 import os
 import re
@@ -8,17 +8,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-ROOT = Path(__file__).resolve().parent.parent / "internal" / "web"
+ROOT = Path(__file__).resolve().parent.parent / "internal" / "web" / "dist"
 RESOURCE = "/v0/resource/plugins/live-monitor/"
 API = "/v0/management/plugins/live-monitor/"
-ASSETS = {
-    "open": ("index.html", "text/html; charset=utf-8"),
-    "app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "icon.svg": ("icon.svg", "image/svg+xml"),
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
 }
-for _dir, _mime in (("js", "text/javascript; charset=utf-8"), ("css", "text/css; charset=utf-8")):
-    for _file in sorted((ROOT / _dir).glob("*")):
-        ASSETS[f"{_dir}/{_file.name}"] = (f"{_dir}/{_file.name}", _mime)
+ASSETS = {
+    "open": ("index.html", MIME[".html"]),
+    "icon.svg": ("icon.svg", MIME[".svg"]),
+}
+for _file in sorted((ROOT / "assets").glob("*")):
+    if _file.suffix in MIME:
+        ASSETS[f"assets/{_file.name}"] = (f"assets/{_file.name}", MIME[_file.suffix])
 MODEL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$")
 CLOUD_MODELS = ["deepseek-chat", "deepseek-reasoner", "gpt-5.4", "gpt-5.3-codex", "claude-sonnet-4-6"]
 ALIASES = {"deepseek-v4.1-flash": "deepseek-chat"}

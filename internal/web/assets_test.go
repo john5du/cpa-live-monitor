@@ -18,7 +18,7 @@ func TestAssetsAndReferences(t *testing.T) {
 			t.Fatal("静态资源为空或缺少 MIME", name)
 		}
 	}
-	for _, bad := range []string{"", "style.css", "js/", "../go.mod", "assets.go", "index.html"} {
+	for _, bad := range []string{"", "style.css", "js/", "../go.mod", "assets.go", "index.html", "dist/index.html"} {
 		if body, mime := Asset(bad); body != nil || mime != "" {
 			t.Fatal("不应提供静态资源", bad)
 		}
@@ -26,9 +26,11 @@ func TestAssetsAndReferences(t *testing.T) {
 
 	html, _ := Asset("open")
 	for _, match := range regexp.MustCompile(`(?:href|src)="([^"#]+)"`).FindAllStringSubmatch(string(html), -1) {
-		ref := match[1]
-		if (ref == "icon.svg" || strings.HasSuffix(ref, ".css") || strings.HasSuffix(ref, ".js")) && !names[ref] {
-			t.Fatal("index.html 引用了未注册的资源", ref)
+		ref := strings.TrimPrefix(match[1], "./")
+		if ref == "icon.svg" || strings.HasSuffix(ref, ".css") || strings.HasSuffix(ref, ".js") {
+			if !names[ref] {
+				t.Fatal("index.html 引用了未注册的资源", match[1])
+			}
 		}
 	}
 	importRE := regexp.MustCompile(`from\s+['"]\./([^'"]+)['"]`)

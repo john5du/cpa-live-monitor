@@ -43,9 +43,11 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
       - name: Check source and metadata
         run: |
-          for f in internal/web/app.js internal/web/js/*.js; do node --check "$f"; done
           node --check integration/browser.js
           node --check integration/embedded.js
           make check

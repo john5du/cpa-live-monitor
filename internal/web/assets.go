@@ -1,4 +1,4 @@
-// Package web 仅包含静态资源，不持有请求状态。
+// Package web 仅包含构建后的静态资源，不持有请求状态。
 package web
 
 import (
@@ -7,8 +7,7 @@ import (
 	"sort"
 )
 
-//go:embed index.html app.js icon.svg
-//go:embed js/*.js css/*.css
+//go:embed dist/index.html dist/icon.svg dist/assets/*
 var files embed.FS
 
 var mimeTypes = map[string]string{
@@ -18,37 +17,29 @@ var mimeTypes = map[string]string{
 	".svg":  "image/svg+xml; charset=utf-8",
 }
 
-var assetNames = map[string]bool{}
+// assetFiles 将公开资源名映射到嵌入路径；不直接暴露构建目录结构。
+var assetFiles = map[string]string{}
 
 func init() {
-	assetNames["open"] = true
-	entries, err := files.ReadDir(".")
+	assetFiles["open"] = "dist/index.html"
+	assetFiles["icon.svg"] = "dist/icon.svg"
+	entries, err := files.ReadDir("dist/assets")
 	if err != nil {
 		panic(err)
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			if entry.Name() != "index.html" && mimeTypes[path.Ext(entry.Name())] != "" {
-				assetNames[entry.Name()] = true
-			}
+		if entry.IsDir() || mimeTypes[path.Ext(entry.Name())] == "" {
 			continue
 		}
-		children, err := files.ReadDir(entry.Name())
-		if err != nil {
-			panic(err)
-		}
-		for _, child := range children {
-			if !child.IsDir() {
-				assetNames[path.Join(entry.Name(), child.Name())] = true
-			}
-		}
+		name := "assets/" + entry.Name()
+		assetFiles[name] = "dist/assets/" + entry.Name()
 	}
 }
 
 // ResourcePaths 返回除入口页外需要向宿主注册的静态资源路径。
 func ResourcePaths() []string {
-	names := make([]string, 0, len(assetNames))
-	for name := range assetNames {
+	names := make([]string, 0, len(assetFiles)-1)
+	for name := range assetFiles {
 		if name != "open" {
 			names = append(names, name)
 		}
@@ -58,12 +49,9 @@ func ResourcePaths() []string {
 }
 
 func Asset(name string) ([]byte, string) {
-	if !assetNames[name] {
+	file, ok := assetFiles[name]
+	if !ok {
 		return nil, ""
-	}
-	file := name
-	if file == "open" {
-		file = "index.html"
 	}
 	body, err := files.ReadFile(file)
 	if err != nil {

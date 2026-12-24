@@ -11,6 +11,7 @@
 - [请求状态](../internal/monitor/store.go)：仅用开始回调建行，按生命周期 `RequestID` 合并账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
 - [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
+- [前端](../frontend/)：使用 Svelte 5 + Vite，源码在 `frontend/src`，构建产物输出到被忽略的 `internal/web/dist`，由 Go `//go:embed` 嵌入后经[静态资源表](../internal/web/assets.go)逐文件注册给宿主。`make frontend` 重新安装依赖并构建；`make check`、`make linux-amd64` 会自动先构建前端，直接在干净工作区运行 `go test ./...` 前需先执行 `make frontend`。构建产物不入库，发布和 CI 从标签源码重新构建。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
 - [访问 IP 与局域网主机名](../internal/cpa/ip.go)：`observe` 仅从入站请求头按 `X-Forwarded-For` → `Forwarded` → `X-Real-IP` → `CF-Connecting-IP` → `True-Client-IP` 顺序提取并校验规范化 IP，同时兼容读取宿主未来可能透传的 `Metadata` IP 字段；当前 CPA 插件 ABI 未向插件传递直连 TCP `RemoteAddr`，因此无转发头时为空。请求路径零 I/O。[主机名反查](../internal/cpa/hosts.go)仅在带有效 `viewer` 的列表查询时对当前页与已打开详情中的私网/链路本地/CGNAT IP 使用纯 Go `net.Resolver{PreferGo: true}` 查 `/etc/hosts` 与 DNS PTR（不发 mDNS），结果带 TTL 与并发上限缓存在内存中，最后页面离开或插件静默时清空。
 
@@ -24,26 +25,24 @@
 
 ## 本地检查
 
-需要 Go 1.26.10+、Make、CGO 和本机 C 编译器。脚本语法检查使用 Node.js。
+需要 Go 1.26.10+、Make、CGO、本机 C 编译器、Node.js 22.12+ 和 npm。
 
 ```sh
 make check
-for f in internal/web/app.js internal/web/js/*.js; do node --check "$f"; done
-node --check integration/browser.js
-node --check integration/embedded.js
 git diff --cached --check
 ```
 
-`make check` 检查格式、依赖、版本和清单，运行 vet、单元测试与竞态检测。它不启动 CPA 或浏览器。前端直接使用原生 ES Modules 和分文件 CSS，不需要构建步骤；`internal/web` 下的静态资源会自动嵌入并注册为宿主资源路由。提交标题使用 `type: 中文描述`，例如 `fix: 避免取消请求重复计数`。可选的[提交钩子](../.githooks/commit-msg)需要 Perl，确认没有其他钩子后可运行 `git config --local core.hooksPath .githooks` 启用。
+`make check` 先执行 `make frontend`（`npm ci` 和 Vite 构建），再检查格式、依赖、版本和清单，运行 vet、单元测试与竞态检测，并执行前端纯逻辑测试及集成脚本语法检查。需要能访问 npm registry 安装锁定依赖。`frontend/src` 的样式导入后由 Vite 打包为单个外部 CSS，不注入内联样式，满足宿主 CSP。提交标题使用 `type: 中文描述`，例如 `fix: 避免取消请求重复计数`。可选的[提交钩子](../.githooks/commit-msg)需要 Perl，确认没有其他钩子后可运行 `git config --local core.hooksPath .githooks` 启用。
 
-只检查页面外观时，可运行 `python3 scripts/preview.py`，打开打印的 `127.0.0.1` 地址并输入任意密钥。脚本直接读取 `internal/web` 的当前文件，用合成数据模拟管理接口，不加载插件、不连接 CPA；可用 `PORT=...` 改端口。
+只检查页面外观时，可先运行 `make frontend`，再运行 `python3 scripts/preview.py`，打开打印的 `127.0.0.1` 地址并输入任意密钥。脚本直接读取 `internal/web/dist` 的当前文件，用合成数据模拟管理接口，不加载插件、不连接 CPA；可用 `PORT=...` 改端口。
 
 ## 构建与集成测试
 
 | 命令 | 用途 |
 | --- | --- |
-| `make linux-amd64` | 生成 `dist/live-monitor.so` 和 `.so.sha256`。需要 `shasum`；跨平台构建需通过 `CC` 指定 Linux amd64 的 glibc 编译器。 |
-| `make package` | 重新构建并[打包](../scripts/package.sh)，另需 Bash、`zip`、`unzip` 和 Go 工具链的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。 |
+| `make frontend` | 安装前端依赖并执行 Vite 构建，输出到 `internal/web/dist`。 |
+| `make linux-amd64` | 先构建前端，再生成 `dist/live-monitor.so` 和 `.so.sha256`。需要 `shasum`；跨平台构建需通过 `CC` 指定 Linux amd64 的 glibc 编译器。 |
+| `make package` | 重新构建并[打包](../scripts/package.sh)，另需 Bash、`zip`、`unzip` 和 Go 工具链的许可文件；打包会附上 Svelte 许可。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。 |
 | `make integration-linux-amd64` | 仅在原生 Linux amd64 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
 
 已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、缓存率与自定义单价、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。

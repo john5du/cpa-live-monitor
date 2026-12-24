@@ -58,12 +58,12 @@ func TestIconAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	webSVG, err := os.ReadFile("internal/web/icon.svg")
+	webSVG, err := os.ReadFile("frontend/public/icon.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(docSVG) == 0 || !bytes.Contains(docSVG, []byte("<svg")) || !bytes.Equal(docSVG, webSVG) {
-		t.Fatal("docs/images/icon.svg 与 internal/web/icon.svg 应非空、包含 <svg 且字节一致")
+		t.Fatal("docs/images/icon.svg 与 frontend/public/icon.svg 应非空、包含 <svg 且字节一致")
 	}
 	png, err := os.ReadFile("docs/images/icon.png")
 	if err != nil {
