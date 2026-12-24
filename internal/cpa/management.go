@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/john5du/cpa-live-monitor"
@@ -28,6 +29,14 @@ type registrationRoutes struct {
 	Resources []pluginapi.ResourceRoute   `json:"resources"`
 }
 
+func resources() []pluginapi.ResourceRoute {
+	list := []pluginapi.ResourceRoute{{Path: "open", Menu: "实时请求"}}
+	for _, path := range web.ResourcePaths() {
+		list = append(list, pluginapi.ResourceRoute{Path: path})
+	}
+	return list
+}
+
 func routes() registrationRoutes {
 	return registrationRoutes{
 		Routes: []pluginapi.ManagementRoute{
@@ -40,7 +49,7 @@ func routes() registrationRoutes {
 			{Method: "GET", Path: api + "requests"},
 			{Method: "GET", Path: api + "detail"},
 		},
-		Resources: []pluginapi.ResourceRoute{{Path: "open", Menu: "实时请求"}, {Path: "app.js"}, {Path: "style.css"}, {Path: "icon.svg"}},
+		Resources: resources(),
 	}
 }
 
@@ -153,15 +162,17 @@ func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.
 	if method != "GET" {
 		return res
 	}
+	if strings.HasPrefix(path, resource) {
+		if body, mime := web.Asset(path[len(resource):]); body != nil {
+			h.Set("Content-Type", mime)
+			h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+			res.Body = body
+			res.StatusCode = 200
+			return res
+		}
+	}
 	var data any
 	switch path {
-	case resource + "open", resource + "style.css", resource + "app.js", resource + "icon.svg":
-		body, mime := web.Asset(path[len(resource):])
-		h.Set("Content-Type", mime)
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-		res.Body = body
-		res.StatusCode = 200
-		return res
 	case api + "requests":
 		if len(q.Get("q")) > 256 {
 			res.StatusCode = 400

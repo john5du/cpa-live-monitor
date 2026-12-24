@@ -1,0 +1,423 @@
+/* 方案 A：精密工程极简风，延续 CPA 管理面板普鲁士蓝三主题变量体系 */
+:root {
+  color-scheme: light;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 默认浅色：骨白羊皮纸 */
+  --bg-secondary: #efece5;
+  --bg-primary: #fbfaf6;
+  --bg-tertiary: #e9e6de;
+  --bg-hover: #e3dfd6;
+  --bg-quinary: #f5f3ee;
+  --bg-error-light: rgba(196, 58, 44, 0.08);
+  --floating-surface: #ffffff;
+
+  --text-primary: #16161a;
+  --text-secondary: #4d4c52;
+  --text-tertiary: #6a6970;
+  --text-quaternary: #9e9ca3;
+
+  --border-color: #dfdbd0;
+  --border-subtle: color-mix(in srgb, var(--border-color) 65%, transparent);
+  --border-primary: #cdc8bc;
+  --border-hover: #bdb7aa;
+
+  /* 普鲁士蓝主色 */
+  --primary-color: #0e3f66;
+  --primary-hover: #15507f;
+  --primary-active: #0a3051;
+  --primary-solid: var(--primary-color);
+  --primary-solid-hover: var(--primary-hover);
+  --primary-contrast: #ffffff;
+  --primary-8: color-mix(in srgb, var(--primary-color) 8%, transparent);
+  --primary-10: color-mix(in srgb, var(--primary-color) 10%, transparent);
+  --primary-30: color-mix(in srgb, var(--primary-color) 30%, transparent);
+
+  /* 语义色与徽标 */
+  --success-color: #1b7d52;
+  --warning-color: #b45309;
+  --error-color: #c43a2c;
+  --amber-color: #d97706;
+  --amber-text: #92400e;
+  --amber-10: color-mix(in srgb, var(--amber-color) 10%, transparent);
+  --amber-30: color-mix(in srgb, var(--amber-color) 30%, transparent);
+
+  --warning-bg: rgba(180, 83, 9, 0.09);
+  --warning-border: rgba(180, 83, 9, 0.28);
+  --warning-text: #8a4005;
+
+  --success-badge-bg: rgba(27, 125, 82, 0.09);
+  --success-badge-text: #165f3f;
+  --success-badge-border: rgba(27, 125, 82, 0.28);
+
+  --failure-badge-bg: rgba(196, 58, 44, 0.09);
+  --failure-badge-text: #9e2e22;
+  --failure-badge-border: rgba(196, 58, 44, 0.28);
+
+  --count-badge-bg: color-mix(in srgb, var(--primary-color) 9%, transparent);
+  --count-badge-text: var(--primary-color);
+
+  /* 比例条语义色 */
+  --seg-input: #0e3f66;
+  --seg-read: #1b7d52;
+  --seg-write: #b45309;
+  --seg-output: #6b5ca5;
+  --seg-track: color-mix(in srgb, var(--border-color) 80%, transparent);
+
+  --shadow: 0 1px 2px 0 rgb(22 22 26 / 0.05);
+  --shadow-lg: 0 10px 20px -4px rgb(22 22 26 / 0.1);
+  --floating-shadow: 0 12px 28px rgb(22 22 26 / 0.12);
+  --backdrop: rgba(18, 18, 22, 0.34);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 9999px;
+
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 140ms;
+  --dur-hover: 160ms;
+
+  --control-height: 32px;
+
+  font: 13px/1.45 var(--sans);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 纯白主题 */
+:root[data-theme="white"] {
+  color-scheme: light;
+  --bg-secondary: #f6f6f7;
+  --bg-primary: #ffffff;
+  --bg-tertiary: #efefef;
+  --bg-hover: #e8e8ea;
+  --bg-quinary: #fafafa;
+  --bg-error-light: rgba(196, 58, 44, 0.07);
+  --floating-surface: #ffffff;
+
+  --border-color: #e4e4e7;
+  --border-primary: #d4d4d8;
+  --border-hover: #c0c0c6;
+
+  --warning-bg: rgba(180, 83, 9, 0.08);
+  --warning-border: rgba(180, 83, 9, 0.26);
+
+  --success-badge-bg: rgba(27, 125, 82, 0.08);
+  --success-badge-border: rgba(27, 125, 82, 0.26);
+
+  --failure-badge-bg: rgba(196, 58, 44, 0.08);
+  --failure-badge-border: rgba(196, 58, 44, 0.26);
+
+  --count-badge-bg: color-mix(in srgb, var(--primary-color) 8%, transparent);
+  --shadow: 0 1px 2px 0 rgb(22 22 26 / 0.05);
+  --floating-shadow: 0 12px 28px rgb(22 22 26 / 0.1);
+}
+
+/* 深色主题：墨色底 + 深普鲁士蓝 */
+:root[data-theme="dark"],
+:root.dark {
+  color-scheme: dark;
+  --bg-secondary: #121215;
+  --bg-primary: #17181c;
+  --bg-tertiary: #202127;
+  --bg-hover: #282a32;
+  --bg-quinary: #1c1d23;
+  --bg-error-light: rgba(238, 106, 88, 0.14);
+  --floating-surface: #1f2026;
+
+  --text-primary: #ececf0;
+  --text-secondary: #a8aab4;
+  --text-tertiary: #80828f;
+  --text-quaternary: #555763;
+
+  --border-color: #272830;
+  --border-subtle: color-mix(in srgb, var(--border-color) 75%, transparent);
+  --border-primary: #363842;
+  --border-hover: #474a57;
+
+  --primary-color: #5fa8de;
+  --primary-hover: #7bbbe8;
+  --primary-active: #9ccbee;
+  --primary-solid: #1d5f8f;
+  --primary-solid-hover: #246ea4;
+  --primary-contrast: #f1f7fc;
+
+  --success-color: #3fb67f;
+  --warning-color: #eda93a;
+  --error-color: #ee6a58;
+  --amber-color: #f59e0b;
+  --amber-text: #fcd34d;
+  --amber-10: color-mix(in srgb, var(--amber-color) 14%, transparent);
+  --amber-30: color-mix(in srgb, var(--amber-color) 36%, transparent);
+
+  --warning-bg: rgba(237, 169, 58, 0.12);
+  --warning-border: rgba(237, 169, 58, 0.34);
+  --warning-text: #f4c473;
+
+  --success-badge-bg: rgba(63, 182, 127, 0.12);
+  --success-badge-text: #73d0a4;
+  --success-badge-border: rgba(63, 182, 127, 0.34);
+
+  --failure-badge-bg: rgba(238, 106, 88, 0.14);
+  --failure-badge-text: #f59a8c;
+  --failure-badge-border: rgba(238, 106, 88, 0.36);
+
+  --count-badge-bg: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  --count-badge-text: var(--primary-active);
+
+  --seg-input: #5fa8de;
+  --seg-read: #3fb67f;
+  --seg-write: #eda93a;
+  --seg-output: #9d8ee0;
+  --seg-track: rgba(255, 255, 255, 0.08);
+
+  --shadow: 0 1px 2px 0 rgb(0 0 0 / 0.36);
+  --shadow-lg: 0 10px 20px -4px rgb(0 0 0 / 0.42);
+  --floating-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.52);
+}
+
+* { box-sizing: border-box; }
+[hidden], .icons { display: none !important; }
+html, body { height: 100%; }
+body, h1, h2, h3, p, dl, dd, ol { margin: 0; }
+
+body {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 1920px;
+  margin: 0 auto;
+  padding: 16px clamp(16px, 2.4vw, 32px) 16px;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+header, .brand, .actions, .toolbar, .toolbar-filters, .status-segment, footer, button, .search, .key, .badge, .summary, .fresh, .empty-icon, .detail-header-title, .detail-header-actions, .detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+header, footer, .summary { justify-content: space-between; }
+
+main > header {
+  flex: none;
+  row-gap: 8px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  gap: 10px;
+  min-width: 0;
+}
+
+.actions { gap: 6px; }
+
+h1 {
+  font-size: clamp(18px, 1.6vw, 21px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+h2 {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+h3 {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty-val {
+  color: var(--text-quaternary);
+  font-weight: 400;
+}
+
+small, p, footer, #empty, .sub {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* 内联实时状态指示 */
+.fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.fresh::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-quaternary);
+  flex: none;
+  transition: background-color var(--dur-hover) ease;
+}
+.fresh[data-state="live"]::before { background: var(--success-color); }
+.fresh[data-state="paused"]::before { background: var(--amber-color); }
+
+/* 卡片容器 */
+.panel {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+#log {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 通用控件 */
+button, input, select {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  height: var(--control-height);
+  padding: 0 11px;
+  min-width: 0;
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out-strong);
+}
+
+button, select {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+button {
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+button:hover:enabled, select:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
+}
+
+button:active:enabled {
+  transform: scale(0.985);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+  transform: none;
+}
+
+button.btn-secondary {
+  background: var(--bg-primary);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+button.btn-secondary:hover:enabled {
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
+}
+
+button.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  padding: 0 9px;
+  font-size: 12px;
+}
+button.btn-ghost svg { width: 14px; height: 14px; }
+button.btn-ghost:hover:enabled {
+  background: var(--bg-tertiary);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+button.icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-md);
+}
+button.icon-btn:hover:enabled {
+  background: var(--bg-tertiary);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+button.primary {
+  background: var(--primary-solid);
+  color: var(--primary-contrast);
+  border-color: var(--primary-solid);
+  font-weight: 600;
+  padding: 0 16px;
+}
+button.primary:hover:enabled {
+  background: var(--primary-solid-hover);
+  border-color: var(--primary-solid-hover);
+}
+
+input:hover { border-color: var(--border-hover); }
+input:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--primary-color) 16%, transparent);
+}
+input::placeholder { color: var(--text-tertiary); }
+
+select:focus-visible, button:focus-visible, tr:focus-visible, #active:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}

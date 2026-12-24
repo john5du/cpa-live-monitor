@@ -1,0 +1,30 @@
+export const statuses = {
+  all: '全部状态',
+  active: '进行中',
+  succeeded: '成功',
+  failed: '失败',
+  rejected: '被拒绝',
+  canceled: '已取消',
+  unknown: '未知'
+};
+
+export const authTypes = {oauth:'OAuth', api_key:'API Key'};
+export const accountStates = {active:'正常', pending:'待处理', refreshing:'刷新中', error:'异常', disabled:'已禁用', unavailable:'不可用'};
+
+const fmt = new Intl.NumberFormat('zh-CN');
+const clock = new Intl.DateTimeFormat('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', minimumFractionDigits:4, maximumFractionDigits:6});
+
+export const time = ms => ms == null ? '—' : clock.format(ms);
+export const number = value => value == null ? '—' : fmt.format(value);
+export const money = value => value == null ? '—' : value > 0 && value < 0.000001 ? '<$0.000001' : usd.format(value);
+
+export function percent(rate) {
+  if (rate == null) return '—';
+  if (rate > 0 && rate < 0.0005) return '<0.1%';
+  if (rate < 1 && rate >= 0.9995) return '>99.9%';
+  return `${(rate * 100).toFixed(1)}%`;
+}
+
+export const duration = ms => ms == null ? '—' : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms/1000).toFixed(2)} s` : `${Math.floor(ms/60000)} 分 ${Math.floor(ms/1000)%60} 秒`;
+export const offsetLabel = ms => ms < 0 ? '' : ms < 1000 ? `+${ms} ms` : `+${(ms/1000).toFixed(2)} s`;

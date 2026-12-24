@@ -1,30 +1,73 @@
 // Package web 仅包含静态资源，不持有请求状态。
 package web
 
-import _ "embed"
+import (
+	"embed"
+	"path"
+	"sort"
+)
 
-//go:embed index.html
-var html []byte
+//go:embed index.html app.js icon.svg
+//go:embed js/*.js css/*.css
+var files embed.FS
 
-//go:embed app.js
-var script []byte
+var mimeTypes = map[string]string{
+	".html": "text/html; charset=utf-8",
+	".js":   "text/javascript; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".svg":  "image/svg+xml; charset=utf-8",
+}
 
-//go:embed style.css
-var css []byte
+var assetNames = map[string]bool{}
 
-//go:embed icon.svg
-var icon []byte
+func init() {
+	assetNames["open"] = true
+	entries, err := files.ReadDir(".")
+	if err != nil {
+		panic(err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			if entry.Name() != "index.html" && mimeTypes[path.Ext(entry.Name())] != "" {
+				assetNames[entry.Name()] = true
+			}
+			continue
+		}
+		children, err := files.ReadDir(entry.Name())
+		if err != nil {
+			panic(err)
+		}
+		for _, child := range children {
+			if !child.IsDir() {
+				assetNames[path.Join(entry.Name(), child.Name())] = true
+			}
+		}
+	}
+}
+
+// ResourcePaths 返回除入口页外需要向宿主注册的静态资源路径。
+func ResourcePaths() []string {
+	names := make([]string, 0, len(assetNames))
+	for name := range assetNames {
+		if name != "open" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
 
 func Asset(name string) ([]byte, string) {
-	switch name {
-	case "open":
-		return html, "text/html; charset=utf-8"
-	case "app.js":
-		return script, "text/javascript; charset=utf-8"
-	case "style.css":
-		return css, "text/css; charset=utf-8"
-	case "icon.svg":
-		return icon, "image/svg+xml; charset=utf-8"
+	if !assetNames[name] {
+		return nil, ""
 	}
-	return nil, ""
+	file := name
+	if file == "open" {
+		file = "index.html"
+	}
+	body, err := files.ReadFile(file)
+	if err != nil {
+		return nil, ""
+	}
+	return body, mimeTypes[path.Ext(file)]
 }

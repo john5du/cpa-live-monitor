@@ -13,6 +13,7 @@ import (
 
 	"github.com/john5du/cpa-live-monitor"
 	"github.com/john5du/cpa-live-monitor/internal/monitor"
+	"github.com/john5du/cpa-live-monitor/internal/web"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	wire "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi/v2"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -79,7 +80,7 @@ func TestRegistration(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	if len(declared.Resources) != 4 || len(declared.Routes) != 8 || declared.Resources[0].Menu != "实时请求" {
+	if len(declared.Resources) != 1+len(web.ResourcePaths()) || len(declared.Routes) != 8 || declared.Resources[0].Menu != "实时请求" {
 		t.Fatal(declared)
 	}
 	for _, r := range declared.Resources[1:] {

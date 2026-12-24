@@ -14,9 +14,11 @@ API = "/v0/management/plugins/live-monitor/"
 ASSETS = {
     "open": ("index.html", "text/html; charset=utf-8"),
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
+for _dir, _mime in (("js", "text/javascript; charset=utf-8"), ("css", "text/css; charset=utf-8")):
+    for _file in sorted((ROOT / _dir).glob("*")):
+        ASSETS[f"{_dir}/{_file.name}"] = (f"{_dir}/{_file.name}", _mime)
 MODEL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$")
 CLOUD_MODELS = ["deepseek-chat", "deepseek-reasoner", "gpt-5.4", "gpt-5.3-codex", "claude-sonnet-4-6"]
 ALIASES = {"deepseek-v4.1-flash": "deepseek-chat"}

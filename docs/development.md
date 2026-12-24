@@ -28,13 +28,13 @@
 
 ```sh
 make check
-node --check internal/web/app.js
+for f in internal/web/app.js internal/web/js/*.js; do node --check "$f"; done
 node --check integration/browser.js
 node --check integration/embedded.js
 git diff --cached --check
 ```
 
-`make check` 检查格式、依赖、版本和清单，运行 vet、单元测试与竞态检测。它不启动 CPA 或浏览器。提交标题使用 `type: 中文描述`，例如 `fix: 避免取消请求重复计数`。可选的[提交钩子](../.githooks/commit-msg)需要 Perl，确认没有其他钩子后可运行 `git config --local core.hooksPath .githooks` 启用。
+`make check` 检查格式、依赖、版本和清单，运行 vet、单元测试与竞态检测。它不启动 CPA 或浏览器。前端直接使用原生 ES Modules 和分文件 CSS，不需要构建步骤；`internal/web` 下的静态资源会自动嵌入并注册为宿主资源路由。提交标题使用 `type: 中文描述`，例如 `fix: 避免取消请求重复计数`。可选的[提交钩子](../.githooks/commit-msg)需要 Perl，确认没有其他钩子后可运行 `git config --local core.hooksPath .githooks` 启用。
 
 只检查页面外观时，可运行 `python3 scripts/preview.py`，打开打印的 `127.0.0.1` 地址并输入任意密钥。脚本直接读取 `internal/web` 的当前文件，用合成数据模拟管理接口，不加载插件、不连接 CPA；可用 `PORT=...` 改端口。
 

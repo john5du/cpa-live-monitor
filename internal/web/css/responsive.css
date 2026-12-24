@@ -1,0 +1,303 @@
+/* 动效 */
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.84); }
+}
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes sheet-slide-in {
+  from { opacity: 0.72; transform: translate3d(100%, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes settings-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(0.985); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-pill.active .status-main::before,
+  .badge.active::before,
+  #reload.spinning svg,
+  #update-prices:disabled svg,
+  .inspector,
+  .inspector-backdrop,
+  .settings-panel,
+  .settings-backdrop {
+    animation: none !important;
+  }
+  button, input, select, tbody tr, td button {
+    transition: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-strip { gap: 6px; }
+  .kpi-card { padding: 7px 8px; }
+  .kpi-value { font-size: 13px; }
+  dl.kv-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  dl.metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dl.metrics-grid > div:nth-child(3n) { border-right: 1px solid var(--border-subtle); }
+  dl.metrics-grid > div:nth-child(2n) { border-right: 0; }
+  dl.metrics-grid > div:nth-child(4) { border-bottom: 1px solid var(--border-subtle); }
+}
+
+/* ── 中窄屏压缩 ── */
+@media (960px < width <= 1200px) {
+  th, td { padding-inline: 6px; }
+  td strong, .sub, .model-head { max-width: 15vw; }
+}
+
+/* ── 移动端紧凑布局 ── */
+@media (max-width: 768px) {
+  :root { --control-height: 32px; }
+  main {
+    padding: 12px 10px 10px;
+    gap: 10px;
+  }
+  h1 { font-size: 17px; }
+  .inspector > header { padding: 11px 12px 11px 16px; }
+  #detail { padding: 14px 14px 24px; }
+}
+
+@media (max-width: 690px) {
+  main > header { row-gap: 6px; }
+  .brand, .actions { gap: 5px; }
+  main > header > .actions { display: contents; }
+  main > header > .brand { order: 1; flex: 1 1 auto; }
+  #theme, #logout { order: 2; }
+  #active { font-size: 11px; padding: 2px 7.5px; }
+  .fresh {
+    order: 3;
+    width: 100%;
+    padding: 0 2px;
+    font-size: 11px;
+  }
+  .toolbar { padding: 9px 10px; gap: 7px; }
+  .toolbar-filters { flex: 1 1 100%; gap: 6px; }
+  .search { flex: 1 1 100%; min-width: 100%; max-width: none; }
+  .kbd { display: none; }
+  .status-segment {
+    flex: 1 1 auto;
+    height: auto;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .status-tab {
+    flex: 1 1 auto;
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+  #status-more { padding: 0 18px 0 5px; font-size: 11.5px; }
+  .toolbar-sep { display: none; }
+  .toolbar .actions { width: 100%; justify-content: flex-end; margin-left: 0; }
+  .toolbar button { padding: 0 9px; }
+  .auth-card { padding: 22px 18px 18px; }
+}
+
+@media (max-width: 440px) {
+  .toolbar #reload, .toolbar #toggle { width: var(--control-height); padding: 0; }
+  #reload span, #toggle span { position: absolute; clip-path: inset(50%); }
+  .status-tab { padding: 0 4px; font-size: 11px; }
+  #status-more { padding: 0 16px 0 4px; font-size: 11px; }
+  .select-arrow { right: 3px; width: 11px; height: 11px; }
+  .toolbar #update-prices { margin-right: auto; }
+}
+
+/* ── CPA 悬浮按钮避让（iframe 外层） ── */
+@media (width > 768px) {
+  .embedded main { padding-top: 24px; }
+  .embedded main > header {
+    padding-right: 212px;
+    min-height: 52px;
+  }
+  .embedded .inspector > header {
+    padding: 24px 220px 14px 18px;
+    min-height: 82px;
+  }
+}
+@media (max-width: 768px) {
+  .embedded { --cpa-top: 72px; }
+  .embedded body {
+    position: fixed;
+    inset: var(--cpa-top) 0 0;
+    height: auto;
+    overflow: hidden;
+  }
+  .embedded main {
+    height: 100%;
+    padding-top: 10px;
+  }
+  .embedded .inspector,
+  .embedded .inspector-backdrop {
+    top: var(--cpa-top);
+    height: calc(100dvh - var(--cpa-top));
+  }
+}
+
+/* ── 窄屏卡片流（紧凑三段式，零横向滚动） ── */
+@media (max-width: 960px) {
+  table, tbody { display: block; }
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 10px 12px;
+    position: relative;
+    border-bottom: 1px solid var(--border-color);
+  }
+  tbody tr:last-child { border-bottom: 0; }
+  td, td:first-child, td:last-child {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    text-align: left;
+    font-size: 12px;
+    white-space: normal;
+  }
+  /* 第 1 行：时间 + 状态 | 延迟 + 箭头 */
+  td:nth-child(1) {
+    grid-area: 1 / 1 / 2 / 2;
+    align-self: center;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+  td:nth-child(5) {
+    grid-area: 1 / 1 / 2 / 3;
+    justify-self: start;
+    margin-left: 60px;
+    align-self: center;
+    padding-right: 92px;
+  }
+  td:nth-child(6) {
+    grid-area: 1 / 2 / 2 / 3;
+    justify-self: end;
+    align-self: center;
+    padding-right: 20px;
+  }
+  .cell-latency {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .dur-val, .ttft-sub { white-space: nowrap; }
+  .ttft-sub { font-size: 10.5px; }
+
+  /* 第 2 行：模型 | 供应商与完整账号 */
+  td:nth-child(2) {
+    grid-area: 2 / 1 / 3 / 2;
+    font-size: 12.5px;
+    align-self: start;
+  }
+  td:nth-child(3) {
+    grid-area: 2 / 2 / 3 / 3;
+    align-self: start;
+  }
+  /* 第 3 行：访问 IP */
+  td:nth-child(4) {
+    grid-area: 3 / 1 / 4 / 3;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  td:nth-child(4)::before {
+    content: "IP";
+    font-family: var(--sans);
+    color: var(--text-tertiary);
+    font-size: 10.5px;
+    font-weight: 600;
+    flex: none;
+  }
+  td:nth-child(4) .ip-val,
+  td:nth-child(4) .ip-host {
+    display: inline;
+    max-width: 100%;
+    margin-top: 0;
+    overflow-wrap: anywhere;
+  }
+  /* 第 4 行：Token/缓存 + 预估成本 紧凑底栏 */
+  td:nth-child(7) {
+    grid-area: 4 / 1 / 5 / 2;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .cell-tokens {
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .tok-io, .tok-cache {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  td:nth-child(8) {
+    grid-area: 4 / 2 / 5 / 3;
+    padding-top: 6px;
+    padding-left: 10px;
+    margin-left: -10px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  td:nth-child(8)::before {
+    content: "预估成本";
+    font-family: var(--sans);
+    color: var(--text-tertiary);
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+  td:last-child {
+    position: absolute;
+    right: 6px;
+    top: 8px;
+    width: 22px;
+  }
+  td:last-child button { width: 22px; height: 22px; }
+  td strong, td .sub, .model-head { max-width: 100%; }
+  .status-main { padding: 1.5px 6px; font-size: 11px; }
+  .status-code { padding: 1.5px 5px; font-size: 10px; }
+}
+
+@media (max-width: 480px) {
+  td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+  td:nth-child(3) { grid-area: 3 / 1 / 4 / 3; }
+  td:nth-child(4) { grid-area: 4 / 1 / 5 / 3; }
+  td:nth-child(5) {
+    margin-left: 56px;
+    padding-right: 0;
+  }
+  td:nth-child(6) {
+    padding-right: 18px;
+  }
+  .cell-latency {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .dur-val { font-size: 12px; line-height: 1.2; }
+  .ttft-sub { font-size: 10px; line-height: 1.2; }
+  td:nth-child(7) { grid-area: 5 / 1 / 6 / 2; }
+  td:nth-child(8) { grid-area: 5 / 2 / 6 / 3; }
+}
