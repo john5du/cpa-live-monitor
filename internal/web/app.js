@@ -343,14 +343,12 @@
   function openInspector() {
     inspector.hidden = false;
     backdrop.hidden = false;
-    logSection.classList.add('has-detail');
     $('#detail').scrollTop = 0;
   }
   function closeInspector(keepPoll = true) {
     const wasOpen = isInspectorOpen();
     inspector.hidden = true;
     backdrop.hidden = true;
-    logSection.classList.remove('has-detail');
     selected = '';
     $('#detail').replaceChildren();
     $('#detail-warning').textContent = '';
