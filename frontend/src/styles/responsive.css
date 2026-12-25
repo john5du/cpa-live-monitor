@@ -9,6 +9,11 @@
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
+@keyframes sheet-slide-in-embedded {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -195,9 +200,9 @@
     padding-right: var(--embedded-nav-clearance);
     min-height: 76px;
   }
-}
-
-@media (768px < width <= 960px) {
+  .embedded .inspector {
+    animation: sheet-slide-in-embedded var(--dur-short) var(--ease-out);
+  }
   .embedded .inspector > header {
     padding: var(--space-lg) var(--embedded-inspector-clearance) var(--space-sm) var(--space-md);
     min-height: 84px;
@@ -225,7 +230,7 @@
   }
 }
 
-/* ── 窄屏卡片流（≤960px 四轨零重叠布局，320px–960px 零横向滚动） ── */
+/* ── 窄屏卡片流（≤960px 五轨零重叠布局，320px–960px 零横向滚动） ── */
 @media (max-width: 960px) {
   table, tbody {
     display: block;
@@ -238,8 +243,9 @@
     clip-path: inset(50%);
   }
   tbody tr {
+    height: auto;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto 28px;
+    grid-template-columns: auto minmax(0, 1fr) auto auto 28px;
     gap: var(--space-xs) var(--space-xs);
     padding: var(--space-sm);
     border-bottom: var(--rule-hair) solid var(--color-rule-2);
@@ -255,7 +261,7 @@
     font-size: var(--text-xs);
     white-space: normal;
   }
-  /* 第 1 行：独立 4 轨（时间 | 状态 | 延迟 | 箭头），绝不重叠且垂直居中 */
+  /* 第 1 行：时间 | 状态 | 延迟 | 箭头，绝不重叠且垂直居中 */
   td:nth-child(1) {
     grid-column: 1 / 2;
     grid-row: 1;
@@ -271,13 +277,13 @@
     overflow: hidden;
   }
   td:nth-child(6) {
-    grid-column: 3 / 4;
+    grid-column: 3 / 5;
     grid-row: 1;
     align-self: center;
     justify-self: end;
   }
   td:last-child {
-    grid-column: 4 / 5;
+    grid-column: 5 / 6;
     grid-row: 1;
     align-self: center;
     justify-self: end;
@@ -293,7 +299,7 @@
     gap: var(--space-xs);
     white-space: nowrap;
   }
-  .dur-val, .ttft-sub {
+  .dur-val, .ttft-sub, .tok-speed, .cost-val {
     white-space: nowrap;
   }
   /* 第 2 行：模型 | 供应商与完整账号 */
@@ -304,13 +310,13 @@
     align-self: start;
   }
   td:nth-child(3) {
-    grid-column: 3 / 5;
+    grid-column: 3 / 6;
     grid-row: 2;
     align-self: start;
   }
   /* 第 3 行：访问 IP */
   td:nth-child(4) {
-    grid-column: 1 / 5;
+    grid-column: 1 / 6;
     grid-row: 3;
     display: flex;
     align-items: baseline;
@@ -332,7 +338,7 @@
     margin-top: 0;
     overflow-wrap: anywhere;
   }
-  /* 第 4 行：Token/缓存 + 预估成本底栏 */
+  /* 第 4 行：Token/缓存 + 生成速度 + 预估成本底栏 */
   td:nth-child(7) {
     grid-column: 1 / 3;
     grid-row: 4;
@@ -349,10 +355,10 @@
     gap: var(--space-2xs);
   }
   td:nth-child(8) {
-    grid-column: 3 / 5;
+    grid-column: 3 / 4;
     grid-row: 4;
     padding-top: var(--space-xs);
-    padding-left: var(--space-xs);
+    padding-left: var(--space-md);
     margin-left: calc(-1 * var(--space-xs));
     border-top: var(--rule-hair) solid var(--color-rule);
     display: flex;
@@ -361,6 +367,25 @@
     justify-content: center;
   }
   td:nth-child(8)::before {
+    content: "生成速度";
+    font-family: var(--font-body);
+    color: var(--color-muted);
+    font-size: var(--text-xs);
+    line-height: 1.25;
+  }
+  td:nth-child(9) {
+    grid-column: 4 / 6;
+    grid-row: 4;
+    padding-top: var(--space-xs);
+    padding-left: var(--space-md);
+    margin-left: calc(-1 * var(--space-xs));
+    border-top: var(--rule-hair) solid var(--color-rule);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  td:nth-child(9)::before {
     content: "预估成本";
     font-family: var(--font-body);
     color: var(--color-muted);
@@ -377,9 +402,9 @@
 }
 
 @media (max-width: 480px) {
-  td:nth-child(2) { grid-column: 1 / 5; grid-row: 2; }
-  td:nth-child(3) { grid-column: 1 / 5; grid-row: 3; }
-  td:nth-child(4) { grid-column: 1 / 5; grid-row: 4; }
+  td:nth-child(2) { grid-column: 1 / 6; grid-row: 2; }
+  td:nth-child(3) { grid-column: 1 / 6; grid-row: 3; }
+  td:nth-child(4) { grid-column: 1 / 6; grid-row: 4; }
   .cell-latency {
     flex-direction: column;
     align-items: flex-end;
@@ -388,6 +413,23 @@
   .dur-val, .ttft-sub {
     line-height: 1.25;
   }
-  td:nth-child(7) { grid-column: 1 / 3; grid-row: 5; }
-  td:nth-child(8) { grid-column: 3 / 5; grid-row: 5; }
+  td:nth-child(7) { grid-column: 1 / 6; grid-row: 5; }
+  td:nth-child(8) {
+    grid-column: 1 / 3;
+    grid-row: 6;
+    padding-top: var(--space-2xs);
+    padding-left: 0;
+    margin-left: 0;
+    border-top: 0;
+    align-items: flex-start;
+  }
+  td:nth-child(9) {
+    grid-column: 3 / 6;
+    grid-row: 6;
+    padding-top: var(--space-2xs);
+    padding-left: 0;
+    margin-left: 0;
+    border-top: 0;
+    align-items: flex-end;
+  }
 }

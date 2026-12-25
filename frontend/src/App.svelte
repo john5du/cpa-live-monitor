@@ -224,6 +224,7 @@
                 <th>状态</th>
                 <th title="总耗时与首 Token 延迟 (TTFT)">延迟</th>
                 <th title="输入 / 输出 Token，及缓存读取与缓存命中率">Token / 缓存</th>
+                <th title="输出 Token ÷ (耗时 - TTFT)">生成速度</th>
                 <th title="最后一次尝试的文本 Token 等价成本（美元），非实际扣费">预估成本</th>
                 <th aria-label="查看详情"></th>
               </tr>

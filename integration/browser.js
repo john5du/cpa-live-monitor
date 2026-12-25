@@ -99,10 +99,10 @@ async page => {
     check(await ipCells.first().locator('.ip-val').textContent() === '192.168.1.25' &&
       await ipCells.first().locator('.ip-host').textContent() === 'dev-box.lan', '未显示访问 IP 或局域网主机名');
     check(await ipCells.last().textContent() === '—', '缺少访问 IP 时未显示占位符');
-    const rates = el('tbody .cache-rate'), costs = el('tbody .cost-val');
+    const rates = el('tbody .cache-rate'), speeds = el('tbody td:nth-child(8) .tok-speed'), costs = el('tbody td:nth-child(9) .cost-val');
     check(await rates.first().textContent() === '90.0%' && await rates.first().getAttribute('data-hit') === 'high' &&
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
-    check(await el('tbody .tok-speed').first().textContent() === '速50 tok/s', '列表未显示生成速度');
+    check(await speeds.first().textContent() === '50 tok/s' && await speeds.last().textContent() === '—', '列表生成速度列格式错误');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const modelCopy = el('tbody td:nth-child(2) .model-copy').first();
@@ -153,7 +153,12 @@ async page => {
     check(await el('img').count() === 0, '执行了非静态 HTML');
     check(await el('tbody .tok-in').first().textContent() === '0', '确定的零被隐藏');
     mode = '';
+    const logWidthBefore = await el('.log-pane').evaluate(n => n.getBoundingClientRect().width);
     await el('tbody tr').first().click(); await el('#detail ol').waitFor({timeout:3000});
+    check(await el('#inspector-backdrop').isVisible() &&
+      await el('#inspector').evaluate(n => getComputedStyle(n).position === 'fixed') &&
+      Math.abs(await el('.log-pane').evaluate(n => n.getBoundingClientRect().width) - logWidthBefore) < 1,
+      '请求详情应为右侧覆盖抽屉，不应挤压列表');
     check(lookups === 3, '打开详情时未更新账号信息');
     const route = await el('#detail .kv-list').innerText();
     check([email, last, '主力 01', 'OAuth', '正常', '当前优先级', '192.168.1.25', 'dev-box.lan'].every(v => route.includes(v)), '详情账号或访问 IP 信息缺失');

@@ -1,40 +1,29 @@
-/* ── 详情面板（宽屏并排停靠分栏，窄屏 ≤960px 切换为覆盖抽屉） ── */
+/* ── 详情抽屉（全视口统一从右侧弹出覆盖列表，不挤压列表宽度） ── */
 .inspector-backdrop {
-  display: none;
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sticky-nav);
+  background: var(--color-scrim);
+  animation: fade-in var(--dur-short) var(--ease-out);
 }
 
 .inspector {
-  flex: 0 0 464px;
-  width: 464px;
-  max-width: 44%;
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: calc(var(--z-sticky-nav) + 1);
+  width: min(480px, 100%);
+  max-width: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
   border-left: var(--rule-hair) solid var(--color-rule-2);
+  box-shadow: var(--shadow-drawer);
   background: var(--color-paper);
   color: var(--color-ink);
-  animation: fade-in var(--dur-micro) var(--ease-out);
-}
-
-@media (max-width: 960px) {
-  .inspector-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-sticky-nav);
-    background: var(--color-scrim);
-    animation: fade-in var(--dur-short) var(--ease-out);
-  }
-  .inspector {
-    position: fixed;
-    inset: 0 0 0 auto;
-    z-index: calc(var(--z-sticky-nav) + 1);
-    width: min(480px, 100%);
-    max-width: 100%;
-    height: 100dvh;
-    animation: sheet-slide-in var(--dur-short) var(--ease-out);
-  }
+  animation: sheet-slide-in var(--dur-short) var(--ease-out);
 }
 
 .inspector > header {
@@ -245,6 +234,11 @@
 
 .kpi-card.is-live .kpi-value {
   color: var(--color-accent);
+}
+
+.kpi-value.empty-val {
+  color: var(--color-empty);
+  font-weight: 400;
 }
 
 /* 延迟与成本比例标尺 */

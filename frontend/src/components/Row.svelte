@@ -32,8 +32,9 @@
     : `总耗时 ${duration(item.duration_ms)}`);
 
   let speedText = $derived(speed(tokenSpeed(m?.output, m?.latency_ms, m?.ttft_ms)));
+  let speedTitle = $derived(speedText === emptyMark ? '' : `生成速度 ${speedText}（输出 Token ÷ (耗时 - TTFT)）`);
   let usageTitle = $derived(m
-    ? `输入 ${number(m.input)} / 输出 ${number(m.output)} / 缓存读取 ${number(m.cache_read)} / 缓存率 ${percent(m.cache_rate)}${speedText === emptyMark ? '' : ` / 生成速度 ${speedText}`}`
+    ? `输入 ${number(m.input)} / 输出 ${number(m.output)} / 缓存读取 ${number(m.cache_read)} / 缓存率 ${percent(m.cache_rate)}`
     : '');
   let costText = $derived(money(m?.cost_usd?.total));
 
@@ -82,12 +83,10 @@
             <SvgBar segments={[{value: m.cache_rate, cls: `seg-cache-${hitTone(m.cache_rate)}`}]} total={1} css="mini-bar" viewWidth={28} viewHeight={4} />
           {/if}
         </div>
-        {#if speedText !== emptyMark}
-          <div class="tok-speed" title="输出 Token ÷ (耗时 - TTFT)"><span class="tok-tag">速</span><span class="mono">{speedText}</span></div>
-        {/if}
       </div>
     {/if}
   </td>
+  <td title={speedTitle}><span class={['tok-speed mono', speedText === emptyMark && 'empty-val']}>{speedText}</span></td>
   <td><span class={['cost-val mono', costText === emptyMark && 'empty-val']}>{costText}</span></td>
   <td><button class="row-open" type="button" tabindex="-1" aria-label="查看请求详情"><svg aria-hidden="true"><use href="#next"/></svg></button></td>
 </tr>

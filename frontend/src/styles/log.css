@@ -1,4 +1,4 @@
-/* ── 主工作区（全宽表格 + 右侧滑出详情面板） ── */
+/* ── 主工作区（全宽表格 + 右侧弹出详情抽屉） ── */
 .workspace {
   flex: 1 1 auto;
   display: flex;
@@ -110,6 +110,7 @@ td .row-open svg {
 }
 
 tbody tr {
+  height: 56px;
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease-out);
 }
@@ -491,15 +492,6 @@ td strong.mono {
   color: var(--color-muted);
 }
 
-.tok-speed {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2xs);
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
-
 .cache-rate {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -545,10 +537,21 @@ dl.metrics-grid dd[data-hit="low"] {
   fill: var(--color-muted);
 }
 
+.tok-speed,
 .cost-val {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-ink);
+}
+
+.dur-val.empty-val,
+.tok-in.empty-val,
+.tok-out.empty-val,
+.cache-rate.empty-val,
+.tok-speed.empty-val,
+.cost-val.empty-val {
+  color: var(--color-empty);
+  font-weight: 400;
 }
 
 /* ── 底栏 / 分页器 ── */
