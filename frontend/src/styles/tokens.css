@@ -1,0 +1,220 @@
+/* Cobalt 主题设计令牌：纯 OKLCH 三主题同步体系（默认浅色 / 纯白 / 深色），严格满足宿主 CSP 与高对比度要求 */
+:root {
+  color-scheme: light;
+
+  /* 4px 基准间距比例尺 */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  /* 固定应用字阶（1.125–1.2 比例，无流式大字） */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.2rem;
+  --text-2xl: 1.44rem;
+  --text-3xl: 1.728rem;
+  --text-display-s: 1.2rem;
+  --text-display: 1.375rem;
+  --text-section: 1rem;
+  --text-title: 0.875rem;
+  --text-lead: 0.875rem;
+
+  /* 动效曲线与时长 */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* 布局与层级 */
+  --container: 1520px;
+  --gutter: 24px;
+  --gap-columns: 16px;
+  --control-height: 36px;
+  --control-height-sm: 32px;
+  --control-height-lg: 40px;
+  --embedded-nav-clearance: 216px;
+  --embedded-inspector-clearance: 224px;
+  --cpa-top: 72px;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Cobalt 纸面与中性色层级（色相锚定 250–262） */
+  --color-paper: oklch(98.6% 0.005 250);
+  --color-paper-2: oklch(96.0% 0.008 252);
+  --color-paper-3: oklch(92.4% 0.011 252);
+  --color-paper-key: oklch(99.4% 0.003 250);
+  --color-key-edge: oklch(78.5% 0.018 254);
+
+  --color-ink: oklch(21.0% 0.028 262);
+  --color-ink-2: oklch(37.0% 0.022 260);
+  --color-muted: oklch(47.0% 0.018 258);
+  --color-empty: oklch(45.5% 0.018 258);
+
+  --color-rule: oklch(89.5% 0.010 252);
+  --color-rule-2: oklch(80.0% 0.014 254);
+
+  /* Cobalt 石墨对比面（用于轻提示等高对比浮层） */
+  --color-graphite: oklch(21.0% 0.024 262);
+  --color-graphite-2: oklch(26.5% 0.026 262);
+  --color-graphite-ink: oklch(94.0% 0.010 250);
+  --color-graphite-muted: oklch(69.0% 0.022 256);
+
+  /* Electric Cobalt 信号色 */
+  --color-accent: oklch(45.0% 0.195 258);
+  --color-accent-hover: oklch(39.0% 0.195 262);
+  --color-accent-2: oklch(76.0% 0.130 254);
+  --color-accent-deep: oklch(39.0% 0.195 262);
+  --color-accent-edge: oklch(33.0% 0.160 260);
+  --color-accent-wash: oklch(95.2% 0.024 256);
+  --color-accent-wash-hover: oklch(92.4% 0.034 256);
+  --color-accent-rule: oklch(78.0% 0.075 258);
+  --color-accent-ink: oklch(98.6% 0.005 250);
+  --color-focus: oklch(45.0% 0.195 258);
+
+  /* 语义状态色（仅用于运行态反馈与数据编码） */
+  --color-success: oklch(41.5% 0.130 158);
+  --color-success-wash: oklch(95.5% 0.020 158);
+  --color-success-rule: oklch(80.0% 0.060 158);
+
+  --color-error: oklch(46.0% 0.180 25);
+  --color-error-wash: oklch(96.0% 0.020 25);
+  --color-error-wash-hover: oklch(93.4% 0.032 25);
+  --color-error-rule: oklch(80.5% 0.070 25);
+
+  --color-warn: oklch(45.5% 0.135 68);
+  --color-warn-fill: oklch(64.0% 0.155 72);
+  --color-warn-wash: oklch(96.0% 0.024 74);
+  --color-warn-wash-hover: oklch(93.2% 0.038 74);
+  --color-warn-rule: oklch(82.0% 0.070 72);
+
+  /* 比例条数据编码 */
+  --seg-input: var(--color-accent);
+  --seg-read: var(--color-success);
+  --seg-write: var(--color-warn-fill);
+  --seg-output: oklch(48.0% 0.145 296);
+  --seg-track: var(--color-rule);
+
+  /* 遮罩与键帽阴影 */
+  --color-scrim: oklch(18.0% 0.020 262 / 0.36);
+  --color-selection: oklch(49.0% 0.190 258 / 0.18);
+  --color-row-hover: oklch(49.0% 0.190 258 / 0.045);
+
+  /* 字体栈：优先本地技术字体，严格回退至系统栈以满足 CSP */
+  --font-display: "Familjen Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 几何与规则 */
+  --radius-sm: 4px;
+  --radius-input: 6px;
+  --radius-card: 8px;
+  --cut: 8px;
+  --cut-l: 14px;
+  --rule-hair: 1px;
+  --tracking-display: -0.025em;
+  --display-weight: 600;
+  --body-weight: 400;
+
+  --shadow-card: 0 1px 2px oklch(21.0% 0.028 262 / 0.06);
+  --shadow-key: 0 2px 0 0 var(--color-key-edge), inset 0 1px 0 oklch(99.5% 0.003 250 / 0.85);
+  --shadow-key-accent: 0 2px 0 0 var(--color-accent-edge), inset 0 1px 0 oklch(99.0% 0.008 250 / 0.24);
+  --shadow-key-press: inset 0 1px 2px oklch(21.0% 0.028 262 / 0.16);
+}
+
+/* 纯白模式：同步 CPA 宿主 data-theme="white" */
+:root[data-theme="white"] {
+  color-scheme: light;
+  --color-paper: oklch(99.6% 0.002 250);
+  --color-paper-2: oklch(97.2% 0.005 252);
+  --color-paper-3: oklch(94.0% 0.008 252);
+  --color-paper-key: oklch(99.6% 0.002 250);
+  --color-key-edge: oklch(81.5% 0.012 254);
+  --color-rule: oklch(91.0% 0.007 252);
+  --color-rule-2: oklch(82.5% 0.010 254);
+  --color-accent-wash: oklch(96.0% 0.022 256);
+  --color-accent-wash-hover: oklch(93.4% 0.032 256);
+}
+
+/* 深色模式：由 Cobalt 石墨基底按亮阶重推导，去阴影、提亮分层 */
+:root[data-theme="dark"],
+:root.dark {
+  color-scheme: dark;
+  --color-paper: oklch(15.5% 0.018 260);
+  --color-paper-2: oklch(19.0% 0.020 260);
+  --color-paper-3: oklch(14.5% 0.016 260);
+  --color-paper-key: oklch(25.0% 0.024 260);
+  --color-key-edge: oklch(9.5% 0.014 260);
+
+  --color-ink: oklch(93.5% 0.008 250);
+  --color-ink-2: oklch(78.0% 0.014 254);
+  --color-muted: oklch(66.5% 0.016 256);
+  --color-empty: oklch(65.5% 0.014 256);
+
+  --color-rule: oklch(29.0% 0.020 260);
+  --color-rule-2: oklch(40.5% 0.024 258);
+
+  --color-graphite: oklch(91.0% 0.010 250);
+  --color-graphite-2: oklch(84.0% 0.014 252);
+  --color-graphite-ink: oklch(16.0% 0.020 262);
+  --color-graphite-muted: oklch(38.0% 0.020 260);
+
+  --color-accent: oklch(72.0% 0.155 254);
+  --color-accent-hover: oklch(78.0% 0.140 254);
+  --color-accent-2: oklch(78.0% 0.130 254);
+  --color-accent-deep: oklch(48.0% 0.165 258);
+  --color-accent-edge: oklch(54.0% 0.145 256);
+  --color-accent-wash: oklch(22.5% 0.042 258);
+  --color-accent-wash-hover: oklch(26.5% 0.052 258);
+  --color-accent-rule: oklch(44.0% 0.090 256);
+  --color-accent-ink: oklch(15.5% 0.022 262);
+  --color-focus: oklch(74.0% 0.160 254);
+
+  --color-success: oklch(73.0% 0.130 158);
+  --color-success-wash: oklch(22.5% 0.036 158);
+  --color-success-rule: oklch(40.0% 0.075 158);
+
+  --color-error: oklch(72.0% 0.160 25);
+  --color-error-wash: oklch(23.5% 0.044 25);
+  --color-error-wash-hover: oklch(27.5% 0.056 25);
+  --color-error-rule: oklch(43.0% 0.088 25);
+
+  --color-warn: oklch(79.0% 0.125 76);
+  --color-warn-fill: oklch(76.0% 0.145 76);
+  --color-warn-wash: oklch(24.0% 0.040 72);
+  --color-warn-wash-hover: oklch(28.0% 0.052 72);
+  --color-warn-rule: oklch(44.0% 0.080 72);
+
+  --seg-input: var(--color-accent);
+  --seg-read: var(--color-success);
+  --seg-write: var(--color-warn-fill);
+  --seg-output: oklch(74.0% 0.130 296);
+  --seg-track: var(--color-rule);
+
+  --color-scrim: oklch(8.0% 0.012 260 / 0.56);
+  --color-selection: oklch(70.0% 0.155 254 / 0.26);
+  --color-row-hover: oklch(70.0% 0.155 254 / 0.07);
+
+  --body-weight: 400;
+  --shadow-card: 0 0 0 1px var(--color-rule);
+  --shadow-key: 0 2px 0 0 var(--color-key-edge), inset 0 1px 0 oklch(96.0% 0.008 250 / 0.14);
+  --shadow-key-accent: 0 2px 0 0 var(--color-accent-edge), inset 0 1px 0 oklch(96.0% 0.008 250 / 0.18);
+  --shadow-key-press: inset 0 1px 2px oklch(8.0% 0.012 260 / 0.50);
+}

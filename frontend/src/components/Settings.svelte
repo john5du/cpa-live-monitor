@@ -1,6 +1,8 @@
 <script>
   import {app, addAlias, closeSettings, removeAlias, saveSettings} from '../lib/app.svelte.js';
 
+  let saveLabel = $derived(app.settings.saving ? '保存中…' : '保存');
+
   function onKeydown(event) {
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
       event.preventDefault();
@@ -15,7 +17,7 @@
 <section id="settings" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden={!app.settings.open} onkeydown={onKeydown}>
   <header class="settings-header">
     <h2 id="settings-title">设置</h2>
-    <button id="settings-close" class="icon-btn" type="button" title="关闭设置 (Esc)" aria-label="关闭设置" onclick={() => closeSettings()}><svg><use href="#close"/></svg></button>
+    <button id="settings-close" class="icon-btn" type="button" title="关闭设置 (Esc)" aria-label="关闭设置" onclick={() => closeSettings()}><svg aria-hidden="true"><use href="#close"/></svg></button>
   </header>
   <div class="settings-body">
     <section class="settings-section">
@@ -25,16 +27,20 @@
       </div>
       <div id="alias-list" class="alias-list">
         {#if app.settings.loading}
-          <p class="settings-loading">正在读取设置…</p>
+          <div class="settings-skeleton" aria-busy="true">
+            <span class="visually-hidden" role="status">正在读取设置…</span>
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+          </div>
         {:else if app.settings.loadError}
-          <p class="settings-error">读取设置失败，请关闭后重试。</p>
+          <p class="settings-error" role="alert">读取设置失败，请关闭后重试。</p>
         {:else}
           {#each app.settings.rows as row, i (row)}
             <div class="alias-row">
               <input type="text" maxlength="96" placeholder="原模型，如 deepseek-v4.1-flash" autocomplete="off" spellcheck="false" aria-label="原模型" bind:value={row.source} />
               <span class="alias-arrow">→</span>
               <input type="text" maxlength="96" placeholder="计价模型，如 deepseek-chat" autocomplete="off" spellcheck="false" aria-label="计价模型" list="cloud-models" bind:value={row.target} />
-              <button class="icon-btn" type="button" title="删除别名" aria-label="删除别名" onclick={() => removeAlias(i)}><svg><use href="#close"/></svg></button>
+              <button class="icon-btn" type="button" title="删除别名" aria-label="删除别名" onclick={() => removeAlias(i)}><svg aria-hidden="true"><use href="#close"/></svg></button>
             </div>
           {/each}
         {/if}
@@ -50,7 +56,7 @@
     <p id="settings-status" class={['settings-status', app.settings.tone === 'error' && 'error', app.settings.tone === 'success' && 'success']} role="status">{app.settings.status}</p>
     <div class="actions">
       <button id="settings-cancel" class="btn-ghost" type="button" onclick={() => closeSettings()}>取消</button>
-      <button id="settings-save" class="primary" type="button" disabled={app.settings.saveDisabled} onclick={() => saveSettings()}>{app.settings.saving ? '保存中…' : '保存'}</button>
+      <button id="settings-save" class="primary" type="button" disabled={app.settings.saveDisabled} onclick={() => saveSettings()}>{saveLabel}</button>
     </div>
   </div>
 </section>

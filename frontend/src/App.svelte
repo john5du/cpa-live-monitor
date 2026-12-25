@@ -51,12 +51,14 @@
   let hasNav = $derived(navIdx >= 0 && items.length > 0);
   let filtered = $derived(app.currentStatus !== 'all' || app.query.trim().length > 0);
   let emptyVisible = $derived(!!snapshot && snapshot.total === 0);
-  let freshText = $derived(snapshot ? `${app.paused ? '已暂停' : '最近刷新'} · ${time(snapshot.server_time_ms)}` : '');
+  let freshText = $derived(snapshot ? `${app.paused ? '已暂停' : '最近刷新'} ${time(snapshot.server_time_ms)}` : '');
   let activeText = $derived(snapshot ? `${snapshot.active_count} 进行中` : '');
   let countText = $derived(snapshot ? `共 ${number(snapshot.total)} 条记录` : '');
   let pageText = $derived(snapshot ? `${1 + app.offset / pageLimit} / ${Math.max(1, Math.ceil(snapshot.total / pageLimit))}` : '');
   let detailPosition = $derived(hasNav ? `${navIdx + 1} / ${items.length}` : '');
   let statusMoreValue = $derived(moreStatuses.has(app.currentStatus) ? app.currentStatus : '');
+  let priceLabel = $derived(app.price.busy ? '更新中…' : '更新价格');
+  let toggleLabel = $derived(app.paused ? '恢复' : '暂停');
 
   function submit(event) {
     event.preventDefault();
@@ -136,8 +138,8 @@
     </div>
     <div class="actions">
       <span id="fresh" class="fresh" data-state={snapshot ? (app.paused ? 'paused' : 'live') : undefined} hidden={!snapshot}>{freshText}</span>
-      <button id="theme" class="icon-btn" type="button" title={theme.label} aria-label={theme.label} onclick={toggleTheme}><svg><use href={`#${theme.icon}`} /></svg></button>
-      <button id="logout" class="icon-btn" type="button" hidden={!snapshot} title="忘记密钥并锁定" aria-label="忘记密钥并锁定" onclick={() => lock()}><svg><use href="#lock" /></svg></button>
+      <button id="theme" class="icon-btn" type="button" title={theme.label} aria-label={theme.label} onclick={toggleTheme}><svg aria-hidden="true"><use href={`#${theme.icon}`} /></svg></button>
+      <button id="logout" class="icon-btn" type="button" hidden={!snapshot} title="忘记密钥并锁定" aria-label="忘记密钥并锁定" onclick={() => lock()}><svg aria-hidden="true"><use href="#lock" /></svg></button>
     </div>
   </header>
 
@@ -180,7 +182,7 @@
             onkeydown={queryKeydown}
           />
           <kbd class="kbd" aria-hidden="true">/</kbd>
-          <button id="clear-query" class="clear-btn" type="button" hidden={app.query.length === 0} aria-label="清空搜索" onclick={onClearQuery}><svg><use href="#close" /></svg></button>
+          <button id="clear-query" class="clear-btn" type="button" hidden={app.query.length === 0} aria-label="清空搜索" onclick={onClearQuery}><svg aria-hidden="true"><use href="#close" /></svg></button>
         </label>
         <div class="status-segment" role="group" aria-label="按请求状态筛选">
           {#each tabs as tab}
@@ -199,11 +201,11 @@
         <button id="reset-filters" class="btn-ghost" type="button" hidden={!hasActiveFilters()} title="清除搜索与状态筛选" onclick={resetFilters}><svg aria-hidden="true"><use href="#reset" /></svg><span>重置</span></button>
       </div>
       <div class="actions">
-        <button id="open-settings" class="icon-btn" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" onclick={openSettings}><svg><use href="#settings-icon" /></svg></button>
-        <button id="update-prices" class="btn-ghost" type="button" title="从 Models.dev 更新模型价格，仅用于后续用量" disabled={app.price.busy} onclick={updatePrices}><svg aria-hidden="true"><use href={`#${app.price.busy ? 'refresh' : 'price-tag'}`} /></svg><span>{app.price.busy ? '更新中…' : '更新价格'}</span></button>
+        <button id="open-settings" class="icon-btn" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" onclick={openSettings}><svg aria-hidden="true"><use href="#settings-icon" /></svg></button>
+        <button id="update-prices" class="btn-ghost" type="button" title="从 Models.dev 更新模型价格，仅用于后续用量" disabled={app.price.busy} onclick={updatePrices}><svg aria-hidden="true"><use href={`#${app.price.busy ? 'refresh' : 'price-tag'}`} /></svg><span>{priceLabel}</span></button>
         <span class="toolbar-sep" aria-hidden="true"></span>
-        <button id="toggle" class={['btn-secondary', app.paused && 'paused']} type="button" aria-pressed={String(app.paused)} title="暂停或恢复自动刷新 (P)" onclick={() => setPaused(!app.paused)}><svg><use href={`#${app.paused ? 'play' : 'pause'}`} /></svg><span>{app.paused ? '恢复' : '暂停'}</span></button>
-        <button id="reload" class="btn-secondary" type="button" title="立即刷新 (R)" onclick={triggerReload}><svg><use href="#refresh" /></svg><span>刷新</span></button>
+        <button id="toggle" class={['btn-secondary', app.paused && 'paused']} type="button" aria-pressed={String(app.paused)} title="暂停或恢复自动刷新 (P)" onclick={() => setPaused(!app.paused)}><svg aria-hidden="true"><use href={`#${app.paused ? 'play' : 'pause'}`} /></svg><span>{toggleLabel}</span></button>
+        <button id="reload" class="btn-secondary" type="button" title="立即刷新 (R)" onclick={triggerReload}><svg aria-hidden="true"><use href="#refresh" /></svg><span>刷新</span></button>
       </div>
     </div>
     <div id="price-status" class={['banner', app.price.success && 'success']} role="status" hidden={!app.price.message}>{app.price.message}</div>
@@ -244,9 +246,9 @@
         <footer>
           <span id="count">{countText}</span>
           <div class="actions pager">
-            <button id="prev" type="button" aria-label="上一页" disabled={!snapshot || app.offset === 0} onclick={() => changeOffset(-pageLimit)}><svg><use href="#next" /></svg></button>
+            <button id="prev" type="button" aria-label="上一页" disabled={!snapshot || app.offset === 0} onclick={() => changeOffset(-pageLimit)}><svg aria-hidden="true"><use href="#next" /></svg></button>
             <span id="page" class="mono">{pageText}</span>
-            <button id="nextPage" type="button" aria-label="下一页" disabled={!snapshot || app.offset + pageLimit >= snapshot.total} onclick={() => changeOffset(pageLimit)}><svg><use href="#next" /></svg></button>
+            <button id="nextPage" type="button" aria-label="下一页" disabled={!snapshot || app.offset + pageLimit >= snapshot.total} onclick={() => changeOffset(pageLimit)}><svg aria-hidden="true"><use href="#next" /></svg></button>
           </div>
         </footer>
       </div>
@@ -260,18 +262,24 @@
           </div>
           <div class="detail-header-actions">
             <div class="detail-nav">
-              <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled={!hasNav || navIdx <= 0} onclick={() => stepDetail(-1)}><svg><use href="#chevron-up" /></svg></button>
-              <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled={!hasNav || navIdx >= items.length - 1} onclick={() => stepDetail(1)}><svg><use href="#chevron-down" /></svg></button>
+              <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled={!hasNav || navIdx <= 0} onclick={() => stepDetail(-1)}><svg aria-hidden="true"><use href="#chevron-up" /></svg></button>
+              <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled={!hasNav || navIdx >= items.length - 1} onclick={() => stepDetail(1)}><svg aria-hidden="true"><use href="#chevron-down" /></svg></button>
             </div>
-            <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情" onclick={() => closeInspector()}><svg><use href="#close" /></svg></button>
+            <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情" onclick={() => closeInspector()}><svg aria-hidden="true"><use href="#close" /></svg></button>
           </div>
         </header>
         {#if app.detailWarning}<p id="detail-warning" class="banner" role="status">{app.detailWarning}</p>{/if}
         <div id="detail">
           {#if app.detail?.kind === 'loading'}
-            <p class="detail-loading">正在读取详情…</p>
+            <div class="detail-skeleton" aria-busy="true">
+              <span class="visually-hidden" role="status">正在读取详情…</span>
+              <span class="skel-line skel-line--sm" aria-hidden="true"></span>
+              <span class="skel-line skel-line--lg" aria-hidden="true"></span>
+              <div class="skel-kpi" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <div class="skel-rows" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            </div>
           {:else if app.detail?.kind === 'error'}
-            <p class="notice">{app.detail.message}</p>
+            <p class="notice notice--error" role="alert">{app.detail.message}</p>
           {:else if app.detail?.kind === 'ready'}
             <Detail detail={app.detail.data} accounts={app.accounts} hosts={app.hosts} />
           {/if}

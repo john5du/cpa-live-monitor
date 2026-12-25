@@ -16,7 +16,7 @@
 </script>
 
 <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} preserveAspectRatio="none" class={css} aria-hidden="true">
-  <rect x="0" y="0" width={viewWidth} height={viewHeight} rx={viewHeight / 2} class="bar-track" />
+  <rect x="0" y="0" width={viewWidth} height={viewHeight} rx="0" class="bar-track" />
   {#each rects as rect}
     <rect x={rect.x} y="0" width={rect.width} height={viewHeight} class={rect.cls} />
   {/each}
