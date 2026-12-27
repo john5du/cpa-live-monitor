@@ -2,6 +2,7 @@
   import {authTypes, duration, emptyMark, money, number, percent, speed, time, tokenSpeed, accountName, hitTone, lookup} from '../lib/format.js';
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
+  import FastBadge from './FastBadge.svelte';
   import ModelCopy from './ModelCopy.svelte';
   import SvgBar from './SvgBar.svelte';
   import Duration from './Duration.svelte';
@@ -53,6 +54,7 @@
     <div class="model-head">
       {#if item.requested_model}<ModelCopy model={item.requested_model} />{:else}<span class="empty-val">{emptyMark}</span>{/if}
       {#if eff}<EffortBadge level={eff} />{/if}
+      <FastBadge {item} />
     </div>
     {#if rewritten}<span class="sub mono">{rewritten}</span>{/if}
   </td>

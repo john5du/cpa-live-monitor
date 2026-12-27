@@ -230,10 +230,11 @@ func TestCPA(t *testing.T) {
 	}
 	l.page(t, 0, 0)
 	t.Log("已验证匿名隔离、静态页、管理鉴权及手动更新价表离线失败")
-	run := func(ctx context.Context, word string) <-chan int {
+	body := func(word string) string { return strings.Replace(payload, "synthetic", word, 1) }
+	run := func(ctx context.Context, request string) <-chan int {
 		ch := make(chan int, 1)
 		go func() {
-			code, _ := l.send(ctx, "POST", chat, l.client, strings.Replace(payload, "synthetic", word, 1))
+			code, _ := l.send(ctx, "POST", chat, l.client, request)
 			ch <- code
 		}()
 		return ch
@@ -244,13 +245,16 @@ func TestCPA(t *testing.T) {
 	if code, _ := l.get(resource+"watch", ""); code != 404 {
 		t.Fatal("公开路由不应注册监听", code)
 	}
-	if <-run(context.Background(), "unwatched") != 200 {
+	if <-run(context.Background(), body("unwatched")) != 200 {
 		t.Fatal("未监听时请求失败")
 	}
 	l.watch(t, "POST", viewerA, l.admin, 204)
 	l.page(t, 0, 0)
-	slow := run(context.Background(), "hang")
+	slow := run(context.Background(), strings.Replace(body("hang"), `"model":`, `"service_tier":"priority","model":`, 1))
 	p := l.page(t, 1, 1)
+	if p.Items[0].ServiceTier != "priority" {
+		t.Fatal("进行中请求缺少 Fast 档位")
+	}
 	id := p.Items[0].ID
 	l.watch(t, "POST", viewerB, l.admin, 204)
 	l.watch(t, "DELETE", viewerA, l.admin, 204)
@@ -261,7 +265,7 @@ func TestCPA(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	other := run(ctx, "hang")
+	other := run(ctx, body("hang"))
 	l.page(t, 2, 2)
 	cancel()
 	<-other
@@ -284,6 +288,10 @@ func TestCPA(t *testing.T) {
 		code, b := l.get(management+"detail?id="+id, l.admin)
 		return code == 200 && json.Unmarshal(b, &slowDetail) == nil && slowDetail.Metrics != nil
 	})
+	if slowDetail.ServiceTier != "priority" || slowDetail.EffectiveServiceTier != "priority" {
+		t.Fatal("结束后未保留客户端和出站请求的 Fast 档位")
+	}
+	t.Log("已验证 Fast 档位在进行中和用量关联后的展示数据")
 	if slowDetail.CacheRate == nil || *slowDetail.CacheRate != 14.0/21 || slowDetail.Cost == nil ||
 		!slowDetail.Cost.Custom || math.Abs(slowDetail.Cost.Total-0.000041) > 1e-12 {
 		t.Fatal("未按上游模型、缓存用量和自定义价表估算费用")
@@ -325,7 +333,7 @@ func TestCPA(t *testing.T) {
 	_ = conn.Close()
 	l.page(t, 5, 0)
 	t.Log("已验证 Responses SSE、同一 WebSocket 两轮执行")
-	if <-run(context.Background(), "retry") != 200 || retry.Load() != 2 {
+	if <-run(context.Background(), body("retry")) != 200 || retry.Load() != 2 {
 		t.Fatal("重试失败")
 	}
 	p = l.page(t, 6, 0)
@@ -338,7 +346,7 @@ func TestCPA(t *testing.T) {
 		t.Fatal("未按选择保留不同的 CPA 账号索引")
 	}
 	t.Log("已验证一次失败后切换账号成功")
-	if code := <-run(context.Background(), "invalid-fixture"); code != 400 {
+	if code := <-run(context.Background(), body("invalid-fixture")); code != 400 {
 		t.Fatal("上游错误状态变化", code)
 	}
 	p = l.page(t, 7, 0)

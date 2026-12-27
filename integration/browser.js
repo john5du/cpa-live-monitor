@@ -27,16 +27,18 @@ async page => {
   };
   const usage = {
     input:0, output:200, cache_read:9000, cache_write:1000, reasoning:90, cache_rate:0.9,
+    service_tier:'auto', effective_service_tier:'priority', response_service_tier:'default',
     ttft_ms:1000, latency_ms:5000,
     cost_usd:{input:0, cache_read:0.0027, cache_write:0.00375, output:0.003, total:0.00945, cloud:true}
   };
   const hosts = {'192.168.1.25':'dev-box.lan'};
   const rows = ['succeeded', 'canceled'].map((status, i) => ({
     id:String(i), status, requested_model:'demo', model:i ? 'demo' : 'claude-sonnet-4-6', stream:true,
+    service_tier:i ? 'priority' : 'auto', effort:'high',
     account:i ? unknown : last, client_ip:i ? '' : '192.168.1.25', started_ms:Date.now()-5000, duration_ms:5000,
     attempts:[first, last].map((account, j) => ({account, selected_ms:Date.now()-4000+j*100,
       usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
-    metrics:i ? {input:0, auth_type:'api_key'} : usage
+    metrics:i ? {input:0, auth_type:'api_key', effective_service_tier:'default'} : usage
   }));
   let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0;
   const viewers = new Set();
@@ -113,6 +115,13 @@ async page => {
       await costs.first().textContent() === '$0.00945', '缓存率或成本格式错误');
     check(await speeds.first().textContent() === '50 tok/s' && await speeds.last().textContent() === '—', '列表生成速度列格式错误');
     check(await rates.last().textContent() === '—' && await costs.last().textContent() === '—', '缺失用量不应显示为零');
+    const badges = el('tbody .fast-badge');
+    check(await badges.count() === 1 && await el('tbody tr').first().locator('.fast-badge').textContent() === 'Fast',
+      '应按转发档位显示 Fast，响应 default 不应覆盖转发档位');
+    delete rows[1].metrics.effective_service_tier;
+    await el('#reload').click();
+    await el('tbody tr').last().locator('.fast-badge').waitFor({timeout:3000});
+    check(await badges.last().getAttribute('title') === '客户端请求了 Fast', '缺少转发档位时应显示客户端请求的 Fast');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const modelCopy = el('tbody td:nth-child(2) .model-copy').first();
     check(await modelCopy.textContent() === 'demo' && await modelCopy.getAttribute('title') === '点击复制模型名', '模型名复制按钮缺失');
@@ -175,12 +184,15 @@ async page => {
     check(await focused('#detail-next'), 'Tab 焦点离开了抽屉');
     check(lookups === 3, '打开详情时未更新账号信息');
     const route = await el('#detail .kv-list').innerText();
+    check(await el('#detail .fast-badge').textContent() === 'Fast' &&
+      ['客户端档位', 'auto', '转发档位', 'Fast (priority)', '响应档位', 'default'].every(v => route.includes(v)), '详情未区分 Fast 档位来源');
     check([email, last, '主力 01', 'OAuth', '正常', '当前优先级', '192.168.1.25', 'dev-box.lan'].every(v => route.includes(v)), '详情账号或访问 IP 信息缺失');
     check(await el('.metrics-grid [data-hit]').textContent() === '90.0%' &&
       await el('.cost-head span').textContent() === '$0.00945' &&
       (await el('#detail').innerText()).includes('Models.dev') &&
       (await el('.cost-list dd').allTextContents()).join() === '$0.0000,$0.0027,$0.00375,$0.0030', '详情费用拆分有误');
     const timeline = await el('#detail ol').textContent();
+    check(timeline.includes('转发档位 Fast (priority)'), '重试时间线缺少转发档位');
     check(timeline.includes('生成速度 50 tok/s') && timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
     check([first, '备用账号', last, email].every(v => timeline.includes(v)), '切换账号时未逐次展示账号');
     mode = 'denied';

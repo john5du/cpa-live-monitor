@@ -2,6 +2,7 @@
   import {accountName, accountStates, authTypes, duration, emptyMark, hitTone, lookup, money, number, offsetLabel, percent, speed, statuses, time, tokenSpeed} from '../lib/format.js';
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
+  import FastBadge from './FastBadge.svelte';
   import SvgBar from './SvgBar.svelte';
   import Duration from './Duration.svelte';
   import KvRow from './KvRow.svelte';
@@ -16,10 +17,17 @@
   let authType = $derived(authTypes[m?.auth_type || info?.auth_type]);
   let hostName = $derived(d.client_ip ? lookup(hosts, d.client_ip) : '');
 
+  const tierName = tier => tier === 'priority' ? 'Fast (priority)' : tier;
+
   let routeRows = $derived.by(() => {
     const rows = [];
     const add = (label, value, mono = false) => rows.push({label, value, mono});
     add('实际模型', d.model, true);
+    if ([d.service_tier, m?.effective_service_tier, m?.response_service_tier].includes('priority')) {
+      add('客户端档位', tierName(d.service_tier), true);
+      add('转发档位', tierName(m?.effective_service_tier), true);
+      if (m?.response_service_tier) add('响应档位', tierName(m.response_service_tier), true);
+    }
     add('协议', d.protocol, true);
     add('供应商', d.provider || info?.provider);
     add('账号', name || d.account, true);
@@ -79,6 +87,7 @@
       if (rate != null) chips.push({label: '生成速度', val: speed(rate)});
       if (u.cost_usd) chips.push({label: '预估成本', val: money(u.cost_usd.total)});
       if (u.effort) chips.push({label: '思考强度', val: u.effort});
+      if (d.attempts.length > 1 && u.effective_service_tier) chips.push({label: '转发档位', val: tierName(u.effective_service_tier)});
       list.push({
         at: a.reported_ms,
         title: `用量 ${i + 1} (${u.failed ? '尝试失败' : '已上报'})`,
@@ -130,6 +139,7 @@
   <div class="detail-model">
     <h2 class="mono detail-model-name">{modelHeading}</h2>
     {#if eff}<EffortBadge level={eff} />{/if}
+    <FastBadge item={d} />
   </div>
   {#if d.model && d.model !== d.requested_model}
     <p class="detail-rewrite mono">{`→ ${d.model}`}</p>

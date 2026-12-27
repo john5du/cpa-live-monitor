@@ -20,22 +20,23 @@ type Page struct {
 }
 
 type Row struct {
-	ID         string `json:"id"`
-	Start      int64  `json:"started_ms"`
-	End        *int64 `json:"completed_ms"`
-	Duration   *int64 `json:"duration_ms"`
-	Requested  string `json:"requested_model"`
-	Model      string `json:"model"`
-	Protocol   string `json:"protocol"`
-	Effort     string `json:"effort"`
-	Stream     bool   `json:"stream"`
-	Provider   string `json:"provider"`
-	Account    string `json:"account"`
-	ClientIP   string `json:"client_ip,omitempty"`
-	Status     string `json:"status"`
-	Code       *int64 `json:"code"`
-	Incomplete bool   `json:"incomplete"`
-	*Metrics   `json:"metrics"`
+	ID          string `json:"id"`
+	Start       int64  `json:"started_ms"`
+	End         *int64 `json:"completed_ms"`
+	Duration    *int64 `json:"duration_ms"`
+	Requested   string `json:"requested_model"`
+	Model       string `json:"model"`
+	Protocol    string `json:"protocol"`
+	Effort      string `json:"effort"`
+	ServiceTier string `json:"service_tier,omitempty"`
+	Stream      bool   `json:"stream"`
+	Provider    string `json:"provider"`
+	Account     string `json:"account"`
+	ClientIP    string `json:"client_ip,omitempty"`
+	Status      string `json:"status"`
+	Code        *int64 `json:"code"`
+	Incomplete  bool   `json:"incomplete"`
+	*Metrics    `json:"metrics"`
 }
 
 type Detail struct {
@@ -45,7 +46,7 @@ type Detail struct {
 
 func (e *entry) snapshot() Row {
 	r := Row{ID: e.id, Start: e.start.UnixMilli(), Requested: e.requested, Protocol: e.protocol,
-		Stream: e.stream, Status: e.status, Incomplete: e.incomplete, Effort: e.effort, ClientIP: e.clientIP}
+		Stream: e.stream, Status: e.status, Incomplete: e.incomplete, Effort: e.effort, ServiceTier: e.serviceTier, ClientIP: e.clientIP}
 	// 这些指针发布后不可变；只深拷贝命中分页的记录，避免在锁内为整张表分配。
 	r.Code, r.End, r.Duration = e.code, e.end, e.duration
 	if n := len(e.attempts); n > 0 && !e.truncated {
@@ -56,6 +57,7 @@ func (e *entry) snapshot() Row {
 			r.Model = cmp.Or(a.Served, a.Model)
 			r.Provider = a.Provider
 			r.Effort = cmp.Or(a.Usage.Effort, e.effort)
+			r.ServiceTier = cmp.Or(e.serviceTier, a.Usage.ServiceTier)
 			r.Metrics = a.Usage
 		}
 	}

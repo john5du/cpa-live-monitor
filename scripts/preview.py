@@ -55,6 +55,7 @@ def build_rows():
         {
             "id": "preview-active", "started_ms": now - 33000, "status": "active",
             "requested_model": "gpt-6.3-astra", "model": "gpt-6.3-astra", "effort": "high",
+            "service_tier": "priority",
             "protocol": "openai-response", "stream": True, "provider": "codex", "account": "demo-acct-0002",
             "client_ip": "192.0.2.10", "metrics": None,
         },
@@ -65,11 +66,13 @@ def build_rows():
             "account": "demo-acct-0001", "client_ip": "192.0.2.10", "metrics": deepseek,
         },
         {
-            "id": "preview-gpt", "started_ms": now - 36000, "completed_ms": now - 34000, "duration_ms": 2000,
+            "id": "preview-gpt", "started_ms": now - 42000, "completed_ms": now - 34000, "duration_ms": 8000,
             "status": "succeeded", "code": 200, "requested_model": "gpt-6.3-astra", "model": "gpt-6.3-astra",
+            "service_tier": "auto",
             "effort": "high", "protocol": "openai-response", "stream": True, "provider": "codex",
             "account": "demo-acct-0002", "client_ip": "192.0.2.10",
             "metrics": {
+                "service_tier": "auto", "effective_service_tier": "priority", "response_service_tier": "default",
                 "input": 116358, "output": 140, "cache_read": 115783, "cache_write": 0, "reasoning": 0,
                 "cache_rate": 115783 / 116358, "ttft_ms": 5850, "latency_ms": 7940,
                 "cost_usd": {"input": 0.000092, "cache_read": 0.000092, "cache_write": 0, "output": 0.000112, "total": 0.000296, "cloud": True},

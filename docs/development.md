@@ -10,6 +10,7 @@
 - [按需监听](../internal/monitor/watch.go)：每个页面用独立随机 ID 加入，最多同时保留 256 个页面。列表轮询续期，暂停或隐藏时每 15 秒发心跳，90 秒未续期视为离开。最后一个页面退出或过期时释放整份记录，包括待关联用量和去重索引。无人观看时回调跳过帧解析。
 - [请求状态](../internal/monitor/store.go)：仅用开始回调建行，按生命周期 `RequestID` 合并账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
+- [Fast 标记](../frontend/src/components/FastBadge.svelte)读取生命周期元数据 `service_tier`，缺失时由关联用量的 `ServiceTier` 补充。只保留白名单档位，`fast` 和 `priority` 统一为 `priority`。最后一次尝试有可关联的 `EffectiveServiceTier` 时，按该转发档位显示标记。`ResponseServiceTier` 仅供详情对照。无需读取正文，不按模型名、思考强度或生成速度推断。
 - [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
 - [前端](../frontend/)：使用 Svelte 5 + Vite，源码在 `frontend/src`，构建产物输出到被忽略的 `internal/web/dist`，由 Go `//go:embed` 嵌入后经[静态资源表](../internal/web/assets.go)逐文件注册给宿主。`make frontend` 重新安装依赖并构建；`make check`、`make linux-amd64` 会自动先构建前端，直接在干净工作区运行 `go test ./...` 前需先执行 `make frontend`。构建产物不入库，发布和 CI 从标签源码重新构建。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。

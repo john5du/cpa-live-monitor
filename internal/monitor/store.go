@@ -25,6 +25,7 @@ const (
 
 type Request struct {
 	ID, Trace, Requested, Protocol, Effort, ClientIP string
+	ServiceTier                                      string
 	Stream                                           bool
 }
 
@@ -39,6 +40,7 @@ type Completion struct {
 type Usage struct {
 	RequestedAt                                                      time.Time
 	ID, Selection, Trace, Provider, Model, Account, AuthType, Effort string
+	ServiceTier, EffectiveServiceTier, ResponseServiceTier           string
 	Failed                                                           bool
 	Input, Output, Read, Write, Reasoning                            int64
 	TTFT, Latency                                                    time.Duration
@@ -64,6 +66,10 @@ type Metrics struct {
 	Effort    string   `json:"effort"`
 	Failed    bool     `json:"failed"`
 	Inferred  bool     `json:"inferred,omitempty"`
+
+	ServiceTier          string `json:"service_tier,omitempty"`
+	EffectiveServiceTier string `json:"effective_service_tier,omitempty"`
+	ResponseServiceTier  string `json:"response_service_tier,omitempty"`
 }
 
 type Attempt struct {
@@ -80,6 +86,7 @@ type Attempt struct {
 
 type entry struct {
 	id, trace, requested, protocol, status, effort, clientIP string
+	serviceTier                                              string
 	stream, incomplete, truncated, timedOut                  bool
 	created, start                                           time.Time
 	code, end, duration                                      *int64
@@ -198,6 +205,20 @@ func effort(v string) string {
 	return ""
 }
 
+// 只保留已知档位，统一 Codex Fast 的两种写法，不保留宿主传入的原始字符串。
+func serviceTier(v string) string {
+	if len(v) > 32 {
+		return ""
+	}
+	switch tier := strings.ToLower(strings.TrimSpace(v)); tier {
+	case "priority", "fast":
+		return "priority"
+	case "auto", "default", "standard", "flex", "scale", "ultrafast":
+		return strings.Clone(tier)
+	}
+	return ""
+}
+
 func label(v string) string {
 	if len(v) > 96 || !labelPattern.MatchString(v) || privatePattern.MatchString(v) {
 		return ""
@@ -299,6 +320,9 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 		if e.effort == "" {
 			e.effort = effort(r.Effort)
 		}
+		if e.serviceTier == "" {
+			e.serviceTier = serviceTier(r.ServiceTier)
+		}
 		if e.clientIP == "" {
 			e.clientIP = ClientIP(r.ClientIP)
 		}
@@ -330,7 +354,8 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 	}
 	e := &entry{
 		id: id, trace: s.key("trace", r.Trace), requested: label(r.Requested), protocol: label(r.Protocol),
-		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort), clientIP: ClientIP(r.ClientIP),
+		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort),
+		serviceTier: serviceTier(r.ServiceTier), clientIP: ClientIP(r.ClientIP),
 	}
 	s.registerTrace(e, e.trace)
 	s.rows[id] = e
@@ -569,6 +594,9 @@ func (s *Store) Use(u Usage) {
 	u.PriceModel = label(u.PriceModel)
 	u.Provider = label(u.Provider)
 	u.Effort = effort(u.Effort)
+	u.ServiceTier = serviceTier(u.ServiceTier)
+	u.EffectiveServiceTier = serviceTier(u.EffectiveServiceTier)
+	u.ResponseServiceTier = serviceTier(u.ResponseServiceTier)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -712,7 +740,8 @@ func (s *Store) recordUsage(a *Attempt, u Usage, now time.Time, inferred bool) {
 	a.Served = u.Model
 	a.Reported = ptr(now.UnixMilli())
 	a.viaTrace = inferred
-	m := &Metrics{AuthType: u.AuthType, Failed: u.Failed, Effort: u.Effort, Inferred: inferred}
+	m := &Metrics{AuthType: u.AuthType, Failed: u.Failed, Effort: u.Effort, Inferred: inferred,
+		ServiceTier: u.ServiceTier, EffectiveServiceTier: u.EffectiveServiceTier, ResponseServiceTier: u.ResponseServiceTier}
 	a.Usage = m
 	if u.TTFT > 0 {
 		m.TTFT = ptr(u.TTFT.Milliseconds())

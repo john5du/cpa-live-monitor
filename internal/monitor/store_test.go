@@ -74,6 +74,7 @@ func TestRetryAndReordering(t *testing.T) {
 	r := req("one")
 	u := usage("a")
 	u.Failed = true
+	u.EffectiveServiceTier = "priority"
 	s.Use(u)
 	if s.List(Query{}).Total != 0 {
 		t.Fatal("phantom")
@@ -82,10 +83,15 @@ func TestRetryAndReordering(t *testing.T) {
 	s.After(r, pick("a"))
 	s.After(r, pick("b"))
 	s.Complete(r, Completion{"succeeded", 200, *now, *now})
-	s.Use(usage("b"))
+	second := usage("b")
+	second.ServiceTier, second.EffectiveServiceTier = "fast", "default"
+	s.Use(second)
 	d, _ := s.Detail(only(t, s).ID)
 	if len(d.Attempts) != 2 || !d.Attempts[0].Usage.Failed || d.Attempts[1].Usage.Failed || d.Status != "succeeded" || *d.Output != 4 {
 		t.Fatal(d)
+	}
+	if d.ServiceTier != "priority" || d.EffectiveServiceTier != "default" || d.Attempts[0].Usage.EffectiveServiceTier != "priority" {
+		t.Fatal("重试后的档位应取最后一次匹配的用量")
 	}
 	s.Before(req("two"))
 	s.Complete(req("two"), Completion{Status: "canceled"})
@@ -94,6 +100,22 @@ func TestRetryAndReordering(t *testing.T) {
 	p := s.List(Query{Status: "canceled"})
 	if p.Total != 1 || p.Active != 0 || p.Items[0].Code != nil {
 		t.Fatal(p)
+	}
+}
+
+func TestServiceTierAllowlist(t *testing.T) {
+	s, _ := fixture()
+	r := req("one")
+	r.ServiceTier = "priority-secret"
+	s.Before(r)
+	u := usage("a")
+	u.ServiceTier, u.EffectiveServiceTier, u.ResponseServiceTier = "unknown", "fast@example.invalid", "<fast>"
+	s.Use(u)
+	s.After(r, pick("a"))
+	d, _ := s.Detail(only(t, s).ID)
+	b, err := json.Marshal(d)
+	if err != nil || d.Metrics == nil || strings.Contains(string(b), "service_tier") {
+		t.Fatal("列表与尝试记录不应保留未知档位")
 	}
 }
 

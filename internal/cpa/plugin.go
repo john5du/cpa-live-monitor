@@ -102,6 +102,7 @@ type lifecycle struct {
 		Selection        string `json:"selection_id"`
 		Account          string `json:"selected_auth_index"`
 		Effort           string `json:"reasoning_effort"`
+		ServiceTier      string `json:"service_tier"`
 		ClientIP         string `json:"client_ip"`
 		ResolvedClientIP string `json:"resolved_client_ip"`
 		RemoteAddr       string `json:"remote_addr"`
@@ -109,6 +110,8 @@ type lifecycle struct {
 }
 
 type usage struct {
+	ServiceTier, EffectiveServiceTier, ResponseServiceTier string
+
 	RequestedAt                                  time.Time
 	RequestID, TraceID, SelectionID              string
 	Provider, ExecutorType, Model, ResponseModel string
@@ -142,6 +145,7 @@ func observe(s *monitor.Store, c *wire.Call, prices *pricing) {
 		price, tiers, pricedAs := prices.lookup(model)
 		s.Use(monitor.Usage{RequestedAt: u.RequestedAt, ID: u.RequestID, Trace: u.TraceID, Selection: u.SelectionID,
 			Provider: u.Provider, Model: model, Account: u.AuthIndex, AuthType: u.AuthType,
+			ServiceTier: u.ServiceTier, EffectiveServiceTier: u.EffectiveServiceTier, ResponseServiceTier: u.ResponseServiceTier,
 			Effort: u.ReasoningEffort, Failed: u.Failed, TTFT: u.TTFT, Latency: u.Latency,
 			Input: d.InputTokens, Output: d.OutputTokens, Total: d.TotalTokens,
 			Format: tokenFormat(u.Provider, u.ExecutorType), CustomPrice: price, CloudPrices: tiers, PriceModel: pricedAs,
@@ -156,7 +160,7 @@ func observe(s *monitor.Store, c *wire.Call, prices *pricing) {
 		return
 	}
 	r := monitor.Request{ID: v.RequestID, Trace: v.TraceID, Requested: cmp.Or(v.RequestedModel, v.Model),
-		Protocol: v.SourceFormat, Stream: v.Stream, Effort: v.Metadata.Effort,
+		Protocol: v.SourceFormat, Stream: v.Stream, Effort: v.Metadata.Effort, ServiceTier: v.Metadata.ServiceTier,
 		ClientIP: extractClientIP(v.Headers, v.Metadata.ClientIP, v.Metadata.ResolvedClientIP, v.Metadata.RemoteAddr)}
 	switch c.Method() {
 	case pluginabi.MethodRequestInterceptBefore:

@@ -285,8 +285,8 @@ td strong.mono {
   color: var(--color-success);
 }
 
-/* 思考强度参数标记（机器参数，等宽方角） */
-.effort {
+/* 模型参数标记 */
+.effort, .fast-badge {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -314,6 +314,12 @@ td strong.mono {
   color: var(--color-warn);
   background: var(--color-warn-wash);
   border-color: var(--color-warn-rule);
+}
+
+.fast-badge {
+  color: var(--color-success);
+  background: var(--color-success-wash);
+  border-color: var(--color-success-rule);
 }
 
 /* ── Cobalt 状态表现：纯文字 + 单一几何图标，去填充胶囊与多层边条 ── */

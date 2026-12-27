@@ -179,6 +179,29 @@ func TestInvalidObservationPassesThrough(t *testing.T) {
 	}
 }
 
+func TestServiceTierProjection(t *testing.T) {
+	w := watching(t, func() time.Time { return time.Unix(1700000000, 0) })
+	h := Handler(w)
+	req := pluginapi.RequestInterceptRequest{
+		RequestID: "life", Metadata: map[string]any{"selection_id": "pick", "service_tier": " Fast "},
+	}
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, req, nil)
+	row := w.Current().List(monitor.Query{}).Items[0]
+	if row.ServiceTier != "priority" || row.Metrics != nil {
+		t.Fatal("首次回调未识别客户端 Fast 请求")
+	}
+	invoke(t, h, pluginabi.MethodRequestInterceptAfter, req, nil)
+	invoke(t, h, pluginabi.MethodUsageHandle, pluginapi.UsageRecord{
+		RequestID: "usage", SelectionID: "pick", ServiceTier: "fast",
+		EffectiveServiceTier: "PRIORITY", ResponseServiceTier: "default",
+	}, nil)
+	d, ok := w.Current().Detail(row.ID)
+	if !ok || d.ServiceTier != "priority" || d.Metrics == nil || d.Metrics.ServiceTier != "priority" ||
+		d.EffectiveServiceTier != "priority" || d.ResponseServiceTier != "default" {
+		t.Fatal("客户端、转发和响应档位未正确区分")
+	}
+}
+
 func TestTraceFallbackWithoutSelectionID(t *testing.T) {
 	start := time.Unix(1700000000, 0)
 	h := Handler(watching(t, func() time.Time { return start }))
