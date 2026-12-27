@@ -10,6 +10,9 @@ async page => {
   const row = {id:'1',account,client_ip:'192.168.1.25',model:'demo',status:'active',started_ms:Date.now(),attempts:[],
     metrics:{input:10000, output:100, cache_read:0, cache_rate:0, cost_usd:{input:0.01,cache_read:0,cache_write:0,output:0.001,total:0.011}}};
   const accounts = {[account]:{email, provider:'codex', auth_type:'oauth'}};
+  const active = {...row, id:'2', requested_model:'demo', account:'', metrics:null};
+  const done = {...active, id:'3', status:'succeeded', code:200, stream:true, duration_ms:5200,
+    metrics:{...row.metrics, ttft_ms:1000, latency_ms:5000, output:200}};
   const hosts = {'192.168.1.25':'dev-box.lan'};
   const frame = page.frameLocator('iframe');
   const storageKey = 'cpa-live-monitor.managementKey';
@@ -35,8 +38,9 @@ async page => {
       if (route.request().method() === 'DELETE') viewers.delete(viewer);
       return route.fulfill({status:204});
     }
-    return route.fulfill({json:path.endsWith('/detail') ? row :
-      {server_time_ms:Date.now(),active_count:1,total:1,items:[row],accounts,hosts}});
+    if (path.endsWith('/settings')) return route.fulfill({json:{price_aliases:{'demo-model':'demo-target'}}});
+    if (path.endsWith('/detail')) return route.fulfill({json:searchParams.get('id') === '3' ? done : row});
+    return route.fulfill({json:{server_time_ms:Date.now(),active_count:2,total:3,items:[row,active,done],accounts,hosts}});
   };
   await page.route(management, mock);
   async function clearOfHost(selector) {
@@ -54,29 +58,52 @@ async page => {
     await frame.locator('#key').fill('synthetic-embedded');
     await frame.locator('#remember').check();
     await frame.locator('form button').click();
-    await frame.locator('tbody tr').waitFor();
+    const rows = frame.locator('tbody tr');
+    await rows.first().waitFor();
     await page.reload();
-    await frame.locator('tbody tr').waitFor({timeout:3000});
-    for (const width of [1440,1028,769,768,690,390,320]) {
-      await page.setViewportSize({width,height:740});
+    await rows.first().waitFor({timeout:3000});
+    for (const width of [1440,1028,961,960,769,768,690,521,390,320]) {
+      await page.setViewportSize({width,height:width === 320 ? 568 : 740});
       for (const selector of ['.brand','#theme','#logout','#fresh','#query','#update-prices','#reload']) await clearOfHost(selector);
       if (await frame.locator('.toolbar').evaluate(el => el.scrollWidth > el.clientWidth)) {
         throw new Error(`操作按钮在 ${width}px 超出工具栏`);
       }
-      if (await frame.locator('tbody .cache-rate').textContent() !== '0.0%' ||
-          await frame.locator('tbody .cost-val').textContent() !== '$0.0110' ||
-          (width <= 960 && await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth))) {
+      if (await rows.first().locator('.cache-rate').textContent() !== '0.0%' ||
+          await rows.first().locator('.cost-val').textContent() !== '$0.0110' ||
+          await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth)) {
         throw new Error(`缓存率或预估成本在 ${width}px 未正常显示`);
+      }
+      if (width > 960 && await rows.evaluateAll(els => els.slice(1).some(el => el.offsetHeight !== 56))) {
+        throw new Error(`进行中和已结束基础行高在 ${width}px 不一致`);
       }
       const text = frame.locator('.account-sub');
       if (await text.textContent() !== email || await text.evaluate(el => el.scrollWidth > el.clientWidth + 1)) {
         throw new Error(`账号邮箱在 ${width}px 被截断`);
       }
       await frame.locator('#theme').click({timeout:2000});
-      await frame.locator('tbody tr').click();
+      await rows.last().locator('.row-open').click();
       await clearOfHost('#detail-title');
       await clearOfHost('#dismiss');
+      await frame.locator('.ratio-legend').getByText('生成 80.0%').waitFor({timeout:3000});
+      if (await frame.locator('#detail').evaluate(el => el.scrollWidth > el.clientWidth)) {
+        throw new Error(`详情在 ${width}px 出现横向滚动`);
+      }
+      const scrollTop = () => frame.locator('.scroll').evaluate(el => el.scrollTop);
+      const before = await scrollTop();
+      await page.keyboard.press('k');
+      await frame.locator('#detail-position').filter({hasText:'2 / 3'}).waitFor({timeout:3000});
+      if (await scrollTop() !== before) throw new Error('切换详情时滚动了背景列表');
       await frame.locator('#dismiss').click({timeout:2000});
+      if (!await rows.last().evaluate(el => el === document.activeElement)) throw new Error('关闭详情后未恢复行焦点');
+      await frame.locator('#open-settings').click();
+      await frame.locator('.alias-row').waitFor({timeout:3000});
+      await clearOfHost('#settings-close');
+      const inputs = frame.locator('.alias-row input');
+      if (await inputs.evaluateAll(els => els.some(el => el.clientWidth < 160))) {
+        throw new Error(`计费别名输入框在 ${width}px 过窄`);
+      }
+      await page.keyboard.press('Escape');
+      await frame.locator('#settings').waitFor({state:'hidden',timeout:3000});
     }
     // 同一浏览器内再打开独立页面，应生成不同的页面 ID。锁定时两页都应退出。
     const embedded = Array.from(viewers).at(-1);
@@ -84,7 +111,7 @@ async page => {
     try {
       await other.route(management, mock);
       await other.goto(url.href);
-      await other.locator('tbody tr').waitFor({timeout:3000});
+      await other.locator('tbody tr').first().waitFor({timeout:3000});
       const standalone = Array.from(viewers).at(-1);
       if (!embedded || !standalone || embedded === standalone) throw new Error('多个页面复用了同一个 ID');
       await other.locator('#logout').click();

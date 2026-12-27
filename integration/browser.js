@@ -8,6 +8,7 @@ async page => {
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const el = selector => page.locator(selector);
+  const focused = selector => el(selector).evaluate(node => node === document.activeElement);
   const auth = 'synthetic-browser-only';
   const storageKey = 'cpa-live-monitor.managementKey';
   const saved = () => page.evaluate(([name, value]) => localStorage.getItem(name) === value, [storageKey, auth]);
@@ -37,7 +38,7 @@ async page => {
       usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
     metrics:i ? {input:0, auth_type:'api_key'} : usage
   }));
-  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0;
+  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0;
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
@@ -53,13 +54,21 @@ async page => {
       return route.fulfill({status:401,body:'{}'});
     }
     if (mode === 'forbidden') return route.fulfill({status:403,body:'{}'});
+    if (url.pathname.endsWith('/settings')) {
+      if (mode === 'settings-error') return route.fulfill({status:500});
+      if (route.request().method() === 'PUT') saves++;
+      return route.fulfill({json:{price_aliases:{'demo-source':'demo-target'}}});
+    }
     if (prices) {
       if (route.request().method() !== 'POST' || url.search || route.request().postData()) return route.fulfill({status:400});
       if (mode === 'offline') return route.fulfill({status:502});
       await wait(350);
       return route.fulfill({json:{models:42}});
     }
-    if (url.pathname.endsWith('/detail')) return route.fulfill({json:rows[0]});
+    if (url.pathname.endsWith('/detail')) {
+      if (mode === 'detail-error') return route.fulfill({status:500});
+      return route.fulfill({json:rows[0]});
+    }
     if (!/^[0-9a-f]{32}$/.test(viewer)) return route.fulfill({status:400});
     if (watch) {
       const method = route.request().method();
@@ -159,6 +168,11 @@ async page => {
       await el('#inspector').evaluate(n => getComputedStyle(n).position === 'fixed') &&
       Math.abs(await el('.log-pane').evaluate(n => n.getBoundingClientRect().width) - logWidthBefore) < 1,
       '请求详情应为右侧覆盖抽屉，不应挤压列表');
+    check(await focused('#dismiss') && await el('main').evaluate(n => n.inert), '详情打开后焦点仍在列表');
+    await page.keyboard.press('Tab');
+    check(await focused('#detail'), '无法用键盘进入详情滚动区域');
+    await page.keyboard.press('Tab');
+    check(await focused('#detail-next'), 'Tab 焦点离开了抽屉');
     check(lookups === 3, '打开详情时未更新账号信息');
     const route = await el('#detail .kv-list').innerText();
     check([email, last, '主力 01', 'OAuth', '正常', '当前优先级', '192.168.1.25', 'dev-box.lan'].every(v => route.includes(v)), '详情账号或访问 IP 信息缺失');
@@ -188,6 +202,7 @@ async page => {
     mode = 'network';
     await page.reload();
     await el('#retry').waitFor({timeout:3000});
+    check(await el('#key').isHidden(), '自动重连时不应同时显示登录表单');
     check(await saved() && !await el('#log').isVisible(), '网络失败应保留密钥但不展示数据');
     mode = '';
     await el('#retry').click();
@@ -221,6 +236,32 @@ async page => {
     await el('#storage-warning').waitFor({timeout:3000});
     check(!await saved() && await el('#log').isVisible(), '存储受限时未降级为当前页面连接');
     await el('#toggle').click();
+    mode = 'detail-error';
+    await el('tbody tr').first().click();
+    await el('.detail-error').waitFor({timeout:3000});
+    check(!await el('.detail-skeleton').count(), '首次读取详情失败后仍显示骨架');
+    mode = '';
+    await el('#detail').getByRole('button', {name:'重新读取'}).click();
+    await el('#detail ol').waitFor({timeout:3000});
+    await page.keyboard.press('Escape');
+    await el('#inspector').waitFor({state:'hidden',timeout:3000});
+    mode = 'settings-error';
+    await el('#open-settings').click();
+    await el('.settings-error').waitFor({timeout:3000});
+    check(await el('#alias-add').isHidden() && await el('#settings-save').isDisabled(), '读取失败时不应允许编辑别名');
+    mode = '';
+    await el('#settings').getByRole('button', {name:'重新读取'}).click();
+    await el('#alias-add').click();
+    const source = el('.alias-row').last().locator('input').first();
+    const target = el('.alias-row').last().locator('input').last();
+    await source.fill('another-source');
+    await el('#settings-save').click();
+    check(!saves && await target.evaluate(n => n === document.activeElement && n.getAttribute('aria-invalid') === 'true'),
+      '别名未填完整时应定位到缺失字段');
+    await target.fill('another-target');
+    await el('#settings-save').click();
+    await el('#settings').waitFor({state:'hidden',timeout:3000});
+    check(saves === 1 && await focused('#open-settings'), '保存后未恢复设置入口焦点');
     mode = 'forbidden';
     await el('#update-prices').click();
     await el('#key').waitFor({timeout:3000});

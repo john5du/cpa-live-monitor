@@ -42,12 +42,12 @@
     if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onopen(item.id);
+      onopen(item.id, event.currentTarget);
     }
   }
 </script>
 
-<tr class={rowClass} tabindex="0" aria-selected={selected ? 'true' : 'false'} onclick={() => onopen(item.id)} onkeydown={rowKeydown}>
+<tr class={rowClass} tabindex="0" aria-selected={selected ? 'true' : 'false'} onclick={event => onopen(item.id, event.currentTarget)} onkeydown={rowKeydown}>
   <td title={new Date(item.started_ms).toLocaleString('zh-CN')}>{time(item.started_ms)}</td>
   <td title={modelTitle}>
     <div class="model-head">
@@ -64,7 +64,7 @@
     {#if !ip}<span class="empty-val">{emptyMark}</span>{:else}<span class="mono ip-val">{ip}</span>{#if host}<span class="sub mono ip-host">{host}</span>{/if}{/if}
   </td>
   <td><StatusPill item={item} /></td>
-  <td title={latencyTitle}>
+  <td title={isActive ? '进行中' : latencyTitle}>
     <div class="cell-latency">
       <span class={['dur-val', !isActive && duration(item.duration_ms) === emptyMark && 'empty-val']} data-started={isActive ? item.started_ms : undefined}><Duration active={isActive} startedMs={item.started_ms} durationMs={item.duration_ms} /></span>
       {#if ttft != null}<span class="ttft-sub">TTFT {duration(ttft)}</span>{/if}
@@ -72,7 +72,7 @@
   </td>
   <td title={usageTitle}>
     {#if !m}
-      <span class="empty-val">{emptyMark}</span>
+      <span class="empty-val no-usage">{emptyMark}</span>
     {:else}
       <div class="cell-tokens">
         <div class="tok-io"><span class="tok-tag">入</span><span class={['tok-in mono', number(m.input) === emptyMark && 'empty-val']}>{number(m.input)}</span><span class="tok-sep">/</span><span class="tok-tag">出</span><span class={['tok-out mono', number(m.output) === emptyMark && 'empty-val']}>{number(m.output)}</span></div>

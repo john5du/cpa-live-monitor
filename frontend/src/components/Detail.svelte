@@ -37,12 +37,10 @@
   });
 
   let ratio = $derived.by(() => {
-    if (!(d.duration_ms > 0 && m?.ttft_ms != null && m.ttft_ms >= 0)) return null;
-    const ttftClamped = Math.min(d.duration_ms, m.ttft_ms);
-    const genMs = Math.max(0, d.duration_ms - ttftClamped);
-    const ttftPct = Math.round((ttftClamped / d.duration_ms) * 100);
-    const genPct = 100 - ttftPct;
-    return {ttftClamped, genMs, ttftPct, genPct};
+    // 请求总耗时可能包含重试等额外开销，使用同一次尝试的用量数据。
+    if (!(m?.ttft_ms > 0 && m.latency_ms > m.ttft_ms)) return null;
+    const share = m.ttft_ms / m.latency_ms;
+    return {genMs: m.latency_ms - m.ttft_ms, ttftPct: percent(share), genPct: percent(1 - share)};
   });
 
   let costCopy = $derived.by(() => {
@@ -156,10 +154,11 @@
   </div>
   {#if ratio}
     <div class="ratio-wrap">
-      <SvgBar segments={[{value: ratio.ttftClamped, cls: 'seg-ttft'}, {value: ratio.genMs, cls: 'seg-gen'}]} total={d.duration_ms} />
+      <SvgBar segments={[{value: m.ttft_ms, cls: 'seg-ttft'}, {value: ratio.genMs, cls: 'seg-gen'}]} total={m.latency_ms} />
       <div class="ratio-legend">
-        <span class="legend-item"><i class="dot dot-ttft"></i>首字等待 {ratio.ttftPct}%</span>
-        <span class="legend-item"><i class="dot dot-gen"></i>生成耗时 {ratio.genPct}%</span>
+        <span>尝试耗时 {duration(m.latency_ms)}</span>
+        <span class="legend-item"><i class="dot dot-ttft"></i>首字 {ratio.ttftPct}</span>
+        <span class="legend-item"><i class="dot dot-gen"></i>生成 {ratio.genPct}</span>
       </div>
     </div>
   {/if}
@@ -178,50 +177,55 @@
 
 <section class="detail-section">
   <h3>用量与缓存</h3>
-  <div class="detail-group">
-    <dl class="metrics-grid">
-      <KvRow label="输入 Token" value={number(m?.input)} mono />
-      <KvRow label="输出 Token" value={number(m?.output)} mono />
-      <KvRow label="缓存读取" value={number(m?.cache_read)} mono />
-      <KvRow label="缓存写入" value={number(m?.cache_write)} mono />
-      <KvRow label="推理 Token" value={number(m?.reasoning)} mono />
-      <div>
-        <dt>缓存命中率</dt>
-        <dd class={cacheText === emptyMark ? 'empty-val' : undefined} data-hit={m?.cache_rate == null ? undefined : hitTone(m.cache_rate)}>{cacheText}</dd>
-      </div>
-    </dl>
-  </div>
-  {#if !m}<p class="notice">尚无可唯一关联的用量，暂缺相关指标。</p>{/if}
-  {#if m && m.inferred}<p class="notice">已按请求追踪与账号唯一关联用量。</p>{/if}
+  {#if m}
+    <div class="detail-group">
+      <dl class="metrics-grid">
+        <KvRow label="输入 Token" value={number(m.input)} mono />
+        <KvRow label="输出 Token" value={number(m.output)} mono />
+        <KvRow label="缓存读取" value={number(m.cache_read)} mono />
+        <KvRow label="缓存写入" value={number(m.cache_write)} mono />
+        <KvRow label="推理 Token" value={number(m.reasoning)} mono />
+        <div>
+          <dt>缓存命中率</dt>
+          <dd class={cacheText === emptyMark ? 'empty-val' : undefined} data-hit={m.cache_rate == null ? undefined : hitTone(m.cache_rate)}>{cacheText}</dd>
+        </div>
+      </dl>
+    </div>
+    {#if m.inferred}<p class="notice">已按请求追踪与账号唯一关联用量。</p>{/if}
+  {:else}
+    <p class="notice">尚无可唯一关联的用量，暂时无法估算成本。</p>
+  {/if}
   {#if d.incomplete}<p class="notice warn">部分事件缺失或无法唯一关联。</p>{/if}
 </section>
 
-<section class="detail-section">
-  <h3 class="cost-head">预估成本 <span class={cost ? 'mono' : 'empty-val'}>{costText}</span></h3>
-  {#if cost}
-    <div class="detail-group">
-      {#if cost.total > 0}
-        <div class="cost-bar-box">
-          <SvgBar segments={[
-            {value: cost.input, cls: 'seg-input'},
-            {value: cost.cache_read, cls: 'seg-read'},
-            {value: cost.cache_write, cls: 'seg-write'},
-            {value: cost.output, cls: 'seg-output'}
-          ]} total={cost.total} />
-        </div>
-      {/if}
-      <dl class="cost-list">
-        <KvRow label="普通输入" value={money(cost.input)} mono dot="dot-input" />
-        <KvRow label="缓存读取" value={money(cost.cache_read)} mono dot="dot-read" />
-        <KvRow label="缓存写入" value={money(cost.cache_write)} mono dot="dot-write" />
-        <KvRow label="输出" value={money(cost.output)} mono dot="dot-output" />
-      </dl>
-    </div>
-    <p class="timeline-foot">{costCopy}</p>
-  {:else if m}
-    <p class="timeline-foot">缺少适用的模型单价或可核算的文本用量。</p>
-  {/if}
-</section>
+{#if m}
+  <section class="detail-section">
+    <h3 class="cost-head">预估成本 <span class={cost ? 'mono' : 'empty-val'}>{costText}</span></h3>
+    {#if cost}
+      <div class="detail-group">
+        {#if cost.total > 0}
+          <div class="cost-bar-box">
+            <SvgBar segments={[
+              {value: cost.input, cls: 'seg-input'},
+              {value: cost.cache_read, cls: 'seg-read'},
+              {value: cost.cache_write, cls: 'seg-write'},
+              {value: cost.output, cls: 'seg-output'}
+            ]} total={cost.total} />
+          </div>
+        {/if}
+        <dl class="cost-list">
+          <KvRow label="普通输入" value={money(cost.input)} mono dot="dot-input" />
+          <KvRow label="缓存读取" value={money(cost.cache_read)} mono dot="dot-read" />
+          <KvRow label="缓存写入" value={money(cost.cache_write)} mono dot="dot-write" />
+          <KvRow label="输出" value={money(cost.output)} mono dot="dot-output" />
+        </dl>
+      </div>
+      <p class="timeline-foot">{costCopy}</p>
+    {:else}
+      <p class="timeline-foot">缺少适用的模型单价或可核算的文本用量。</p>
+    {/if}
+  </section>
+{/if}
 
 <section class="detail-section">
   <h3>事件时间线</h3>

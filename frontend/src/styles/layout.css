@@ -11,13 +11,16 @@ main:has(#auth:not([hidden])) h1 {
   display: grid;
   place-items: center;
   min-height: 0;
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-md) var(--space-md) var(--space-xl);
 }
 
 .auth-card {
   width: min(100%, 384px);
   padding: var(--space-lg);
-  background: var(--color-paper-2);
+  background: var(--color-paper-key);
+  box-shadow: var(--shadow-card);
   color: var(--color-ink);
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
@@ -39,6 +42,16 @@ main:has(#auth:not([hidden])) h1 {
   color: var(--color-ink);
 }
 
+.key svg,
+.remember svg {
+  width: 18px;
+  height: 18px;
+}
+
+.key svg {
+  color: var(--color-accent);
+}
+
 .field {
   position: relative;
 }
@@ -48,6 +61,11 @@ main:has(#auth:not([hidden])) h1 {
   height: var(--control-height-lg);
   padding-right: var(--space-xl);
   background: var(--color-paper);
+  font-size: var(--text-lg);
+}
+
+#key::placeholder {
+  font-size: var(--text-sm);
 }
 
 .auth-card button.primary {
@@ -106,8 +124,21 @@ main:has(#auth:not([hidden])) h1 {
 }
 
 #restore-status {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+  justify-content: center;
   font-size: var(--text-sm);
   color: var(--color-ink-2);
+}
+
+#restore-status.failed {
+  color: var(--color-error);
+}
+
+#restore-status:not(.failed) svg {
+  color: var(--color-accent);
+  animation: spin 1s linear infinite;
 }
 
 #forget {
@@ -125,12 +156,6 @@ main:has(#auth:not([hidden])) h1 {
   border: var(--rule-hair) solid var(--color-error-rule);
 }
 
-#hint.connecting {
-  color: var(--color-accent);
-  background: var(--color-accent-wash);
-  border-color: var(--color-accent-rule);
-}
-
 #hint:empty,
 #detail-warning:empty {
   display: none;
@@ -140,24 +165,22 @@ main:has(#auth:not([hidden])) h1 {
 .toolbar {
   flex: none;
   padding: var(--space-xs) var(--space-md);
-  gap: var(--space-sm);
-  flex-wrap: wrap;
+  gap: var(--space-xs);
   background: var(--color-paper-2);
   border-bottom: var(--rule-hair) solid var(--color-rule);
 }
 
 .toolbar-filters {
-  flex: 1 1 420px;
+  flex: 1;
   min-width: 0;
   gap: var(--space-xs);
-  flex-wrap: wrap;
 }
 
 .search {
   position: relative;
   flex: 1 1 200px;
   max-width: 320px;
-  min-width: 176px;
+  min-width: 0;
   gap: 0;
 }
 
@@ -176,8 +199,12 @@ main:has(#auth:not([hidden])) h1 {
 
 .search input {
   width: 100%;
-  padding: 0 var(--space-lg) 0 calc(var(--space-lg) + var(--space-2xs));
+  padding: 0 var(--control-height) 0 30px;
   background: var(--color-paper);
+  font-size: var(--text-sm);
+}
+
+.search input::placeholder {
   font-size: var(--text-xs);
 }
 
@@ -213,9 +240,9 @@ main:has(#auth:not([hidden])) h1 {
 
 .clear-btn {
   position: absolute;
-  right: var(--space-2xs);
-  width: 28px;
-  height: 28px;
+  right: 2px;
+  width: calc(var(--control-height) - 4px);
+  height: calc(var(--control-height) - 4px);
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -225,8 +252,8 @@ main:has(#auth:not([hidden])) h1 {
 }
 
 .clear-btn svg {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
 }
 
 @media (hover: hover) {
@@ -250,7 +277,7 @@ main:has(#auth:not([hidden])) h1 {
 }
 
 .status-tab {
-  height: var(--control-height-sm);
+  height: calc(var(--control-height) - 6px);
   padding: 0 var(--space-xs);
   border: var(--rule-hair) solid transparent;
   border-radius: var(--radius-sm);
@@ -274,10 +301,10 @@ main:has(#auth:not([hidden])) h1 {
   transform: none;
 }
 
-.status-tab[aria-pressed="true"] {
+.status-tab[aria-pressed="true"]:enabled {
   background: var(--color-paper-key);
   border-color: var(--color-rule-2);
-  color: var(--color-ink);
+  color: var(--color-accent);
   font-weight: 600;
   box-shadow: var(--shadow-card);
 }
@@ -305,7 +332,7 @@ main:has(#auth:not([hidden])) h1 {
 }
 
 .status-more-wrap {
-  height: var(--control-height-sm);
+  height: calc(var(--control-height) - 6px);
   border-left: var(--rule-hair) solid var(--color-rule-2);
   padding-left: var(--space-3xs);
 }
@@ -313,7 +340,7 @@ main:has(#auth:not([hidden])) h1 {
 #status-more {
   appearance: none;
   -webkit-appearance: none;
-  height: var(--control-height-sm);
+  height: 100%;
   padding: 0 var(--space-lg) 0 var(--space-xs);
   border: var(--rule-hair) solid transparent;
   border-radius: var(--radius-sm);
@@ -321,7 +348,7 @@ main:has(#auth:not([hidden])) h1 {
   color: var(--color-ink-2);
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: calc(var(--control-height-sm) - var(--space-3xs));
+  line-height: normal;
   vertical-align: middle;
   box-shadow: none;
 }
@@ -341,7 +368,7 @@ main:has(#auth:not([hidden])) h1 {
 .status-more-wrap.is-active #status-more {
   background: var(--color-paper-key);
   border-color: var(--color-rule-2);
-  color: var(--color-ink);
+  color: var(--color-accent);
   font-weight: 600;
   box-shadow: var(--shadow-card);
 }
@@ -365,6 +392,11 @@ main:has(#auth:not([hidden])) h1 {
 
 .toolbar .actions {
   margin-left: auto;
+  flex: none;
+}
+
+#reset-filters {
+  flex: none;
 }
 
 #toggle[aria-pressed="true"],

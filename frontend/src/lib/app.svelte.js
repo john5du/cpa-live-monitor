@@ -15,12 +15,10 @@ export const app = $state({
   rememberVisible: true,
   remembered: false,
   formBusy: false,
-  formVisible: true,
   restoreVisible: false,
   restoreStatus: '正在自动连接…',
   retryVisible: false,
   hint: '',
-  hintConnecting: false,
   storageWarning: false,
   snapshot: null,
   accounts: {},
@@ -43,9 +41,8 @@ export const app = $state({
     hint: '',
     cloudModels: [],
     status: '',
-    tone: '',
     saving: false,
-    saveDisabled: false
+    invalidField: ''
   }
 });
 
@@ -61,7 +58,8 @@ let received = 0;
 let priceController;
 let priceTimer;
 let settingsController;
-let settingsSaving = false;
+let resetListScroll = false;
+let detailOpener = null;
 
 function tick() {
   if (!app.snapshot || document.hidden) return;
@@ -69,13 +67,10 @@ function tick() {
 }
 setInterval(tick, 200);
 
-export function hasActiveFilters() {
-  return app.currentStatus !== 'all' || app.query.trim().length > 0;
-}
-
 export function setStatus(value, triggerPoll = true) {
   app.currentStatus = statuses[value] ? value : 'all';
   app.offset = 0;
+  resetListScroll = true;
   if (triggerPoll) schedule(true);
 }
 
@@ -88,12 +83,14 @@ export function resetFilters() {
 export function onQueryInput(value) {
   app.query = value;
   app.offset = 0;
+  resetListScroll = true;
   schedule(true, 250);
 }
 
 export function clearQuery() {
   app.query = '';
   app.offset = 0;
+  resetListScroll = true;
   schedule(true);
 }
 
@@ -101,9 +98,16 @@ export function toggleActiveFilter() {
   setStatus(app.currentStatus === 'active' ? 'all' : 'active', true);
 }
 
-export function openDetail(id) {
+function focusAfterRender(selector) {
+  nextTick().then(() => document.querySelector(selector)?.focus({preventScroll: true}));
+}
+
+export function openDetail(id, opener) {
+  if (opener) detailOpener = opener;
+  const moveFocus = !app.inspectorOpen || app.detail?.kind === 'error';
   app.selected = id;
   app.inspectorOpen = true;
+  if (moveFocus) focusAfterRender('#dismiss');
   accountsAt = -Infinity; // 新打开的详情可能包含列表里看不到的重试账号。
   app.detailWarning = '';
   app.detail = {kind: 'loading'};
@@ -114,27 +118,33 @@ export function openDetail(id) {
 
 export function closeInspector(keepPoll = true) {
   const wasOpen = app.inspectorOpen;
+  const row = detailOpener;
+  detailOpener = null;
   app.inspectorOpen = false;
   app.selected = '';
   app.detail = null;
   app.detailWarning = '';
-  if (wasOpen && keepPoll) schedule();
+  if (wasOpen && keepPoll) {
+    nextTick().then(() => {
+      const target = row?.isConnected ? row : document.getElementById('query');
+      target?.focus({preventScroll: true});
+    });
+    schedule();
+  }
 }
 
 export function stepDetail(delta) {
   const ids = app.snapshot?.items.map(r => r.id) ?? [];
-  if (!ids.length) return;
-  const idx = app.selected ? ids.indexOf(app.selected) : -1;
-  const nextIdx = idx < 0 ? 0 : idx + delta;
+  const idx = ids.indexOf(app.selected);
+  if (idx < 0) return;
+  const nextIdx = idx + delta;
   if (nextIdx < 0 || nextIdx >= ids.length) return;
-  const nextId = ids[nextIdx];
-  const trs = document.querySelectorAll('tbody tr');
-  trs[nextIdx]?.scrollIntoView({block: 'nearest'});
-  openDetail(nextId);
+  openDetail(ids[nextIdx]);
 }
 
 export function changeOffset(delta) {
   app.offset = Math.max(0, app.offset + delta);
+  resetListScroll = true;
   schedule(true);
 }
 
@@ -158,6 +168,10 @@ function render(data) {
   }
   if (refreshHosts) app.hosts = {...app.hosts, ...hostUpdates};
   app.snapshot = data;
+  if (resetListScroll) {
+    resetListScroll = false;
+    document.querySelector('.scroll')?.scrollTo(0, 0);
+  }
   received = performance.now();
   app.warning = data.dropped ? `观测容量已达上限，累计丢弃 ${number(data.dropped)} 次事件。` : '';
   tick();
@@ -239,22 +253,18 @@ function onSettingsAuthError() {
 export function closeSettings(restoreFocus = true) {
   settingsController?.abort();
   settingsController = null;
-  settingsSaving = false;
   app.settings.open = false;
   app.settings.saving = false;
-  app.settings.saveDisabled = false;
-  if (restoreFocus && app.snapshot) document.getElementById('open-settings')?.focus();
+  if (restoreFocus && app.snapshot) focusAfterRender('#open-settings');
 }
 
 export async function openSettings() {
   if (!app.key || !app.snapshot) return;
   settingsController?.abort();
-  settingsSaving = false;
-  app.settings.saveDisabled = true;
   app.settings.saving = false;
-  app.settings.status = '';
-  app.settings.tone = '';
+  clearSettingsError();
   app.settings.open = true;
+  focusAfterRender('#settings-close');
   app.settings.loading = true;
   app.settings.loadError = false;
   app.settings.rows = [];
@@ -268,17 +278,18 @@ export async function openSettings() {
     const models = Array.isArray(data?.cloud_models) ? data.cloud_models.filter(m => typeof m === 'string') : [];
     app.settings.cloudModels = models;
     app.settings.hint = models.length
-      ? '计价模型可使用已更新的 Models.dev 云端模型，也可以手动填写。'
-      : '尚未更新云端价格；可先点「更新价格」，或直接手动填写模型名。';
+      ? '计价模型可从 Models.dev 列表选择，也可以手动输入。'
+      : '可手动输入计价模型，或先在工具栏点击「更新价格」获取列表。';
     const aliases = data?.price_aliases && typeof data.price_aliases === 'object' ? data.price_aliases : {};
     const entries = Object.entries(aliases);
     app.settings.rows = entries.length
       ? entries.map(([source, target]) => ({source: String(source), target: String(target)}))
       : [{source: '', target: ''}];
     app.settings.loading = false;
-    app.settings.saveDisabled = false;
     await nextTick();
-    if (app.settings.open) document.querySelector('#alias-list input')?.focus();
+    if (app.settings.open && !matchMedia('(pointer: coarse)').matches) {
+      document.querySelector('#alias-list input')?.focus();
+    }
   } catch (error) {
     if (settingsController !== current) return;
     settingsController = null;
@@ -289,8 +300,6 @@ export async function openSettings() {
     }
     app.settings.loading = false;
     app.settings.loadError = true;
-    app.settings.status = '读取设置失败。';
-    app.settings.tone = 'error';
   }
 }
 
@@ -301,29 +310,32 @@ export async function addAlias() {
   inputs[inputs.length - 2]?.focus();
 }
 
+export function clearSettingsError() {
+  app.settings.status = '';
+  app.settings.invalidField = '';
+}
+
 export async function removeAlias(index) {
   app.settings.rows.splice(index, 1);
-  let addedEmpty = false;
   if (!app.settings.rows.length) {
     app.settings.rows.push({source: '', target: ''});
-    addedEmpty = true;
   }
-  app.settings.status = '';
-  app.settings.tone = '';
-  if (addedEmpty) {
-    await nextTick();
-    document.querySelector('#alias-list .alias-row input')?.focus();
-  }
+  clearSettingsError();
+  await nextTick();
+  const next = Math.min(index, app.settings.rows.length - 1);
+  document.getElementById(`source-${next}`)?.focus();
 }
 
 function collectAliases() {
   const aliases = Object.create(null);
-  for (const row of app.settings.rows) {
+  for (const [i, row] of app.settings.rows.entries()) {
     const source = row.source.trim();
     const target = row.target.trim();
     if (!source && !target) continue;
-    if (!source || !target) return {error: '请完整填写原模型和计价模型。'};
-    if (Object.hasOwn(aliases, source)) return {error: `原模型 ${source} 重复配置。`};
+    if (!source) return {error: '请填写原模型。', field: `source-${i}`};
+    if (!target) return {error: '请填写计价模型。', field: `target-${i}`};
+    if (source === target) return {error: '计价模型不能与原模型相同。', field: `target-${i}`};
+    if (Object.hasOwn(aliases, source)) return {error: '该原模型已配置，请勿重复添加。', field: `source-${i}`};
     aliases[source] = target;
   }
   if (Object.keys(aliases).length > 256) return {error: '计费别名最多 256 条。'};
@@ -331,18 +343,16 @@ function collectAliases() {
 }
 
 export async function saveSettings() {
-  if (settingsSaving || !app.settings.open) return;
-  const {aliases, error: invalid} = collectAliases();
+  if (!app.settings.open || app.settings.loading || app.settings.loadError || app.settings.saving) return;
+  const {aliases, error: invalid, field} = collectAliases();
   if (invalid) {
     app.settings.status = invalid;
-    app.settings.tone = 'error';
+    app.settings.invalidField = field || '';
+    if (field) document.getElementById(field)?.focus();
     return;
   }
-  settingsSaving = true;
   app.settings.saving = true;
-  app.settings.saveDisabled = true;
-  app.settings.status = '';
-  app.settings.tone = '';
+  clearSettingsError();
   const current = new AbortController();
   settingsController?.abort();
   settingsController = current;
@@ -354,27 +364,20 @@ export async function saveSettings() {
       signal: current.signal
     });
     if (settingsController !== current) return;
-    settingsSaving = false;
-    app.settings.saving = false;
     closeSettings();
     priceMessage('计费别名已保存，仅用于之后收到的用量。', true);
   } catch (error) {
     if (settingsController !== current) return;
-    settingsSaving = false;
     app.settings.saving = false;
-    app.settings.saveDisabled = false;
     if (error === 401 || error === 403) {
       closeSettings(false);
       onSettingsAuthError();
     } else if (error === 400) {
       app.settings.status = '设置无效：请检查模型名、重复项或循环别名。';
-      app.settings.tone = 'error';
     } else if (error === 500) {
       app.settings.status = '保存失败：请检查 CPA 是否有权限写入设置文件。';
-      app.settings.tone = 'error';
     } else {
       app.settings.status = '保存失败，请稍后重试。';
-      app.settings.tone = 'error';
     }
   }
 }
@@ -383,7 +386,6 @@ function resetSettings() {
   closeSettings(false);
   app.settings.rows = [];
   app.settings.status = '';
-  app.settings.tone = '';
   app.settings.loading = false;
   app.settings.loadError = false;
   app.settings.hint = '';
@@ -416,9 +418,7 @@ function clearPage(message = '') {
   app.retryVisible = false;
   app.restoreStatus = '正在自动连接…';
   app.storageWarning = false;
-  app.formVisible = true;
   app.rememberChecked = false;
-  app.hintConnecting = false;
   app.hint = message;
   app.keyInput = '';
   app.query = '';
@@ -463,10 +463,12 @@ export function submitAuth() {
   }
   app.key = app.keyInput.trim();
   app.keyInput = '';
-  if (!app.key) return;
+  if (!app.key) {
+    app.hint = '请输入管理密钥。';
+    return;
+  }
   app.formBusy = true;
-  app.hintConnecting = true;
-  app.hint = '正在连接…';
+  app.hint = '';
   schedule(true);
 }
 
@@ -476,7 +478,7 @@ export function retryConnect() {
 
 export function setPaused(value) {
   app.paused = value;
-  schedule();
+  schedule(app.detail?.kind === 'loading');
 }
 
 export function triggerReload() {
@@ -520,7 +522,10 @@ async function poll(heartbeat) {
   const search = app.query.trim();
   const unsafeSearch = search && (search === app.key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
   try {
-    if (unsafeSearch) app.warning = '请使用模型、供应商、账号索引或 IP 搜索，不要输入邮箱或密钥。';
+    if (unsafeSearch) {
+      app.warning = '请使用模型、供应商、账号索引或 IP 搜索，不要输入邮箱或密钥。';
+      if (app.selected) app.detail = {kind: 'error', message: '请先清除无效的搜索词，再查看详情。', retry: false};
+    }
     if (joining || heartbeat || unsafeSearch) {
       if (joining) viewer = crypto.randomUUID().replaceAll('-', '');
       await api('watch', {viewer}, {method: joining ? 'POST' : 'PUT', signal});
@@ -538,6 +543,7 @@ async function poll(heartbeat) {
     if (!Array.isArray(data?.items)) throw new Error('列表响应无效');
     if (app.offset && app.offset >= data.total) {
       app.offset = 0;
+      resetListScroll = true;
       schedule(true);
       return;
     }
@@ -576,12 +582,16 @@ async function poll(heartbeat) {
       return;
     }
     if (readingDetail && error === 404) {
-      app.detail = {kind: 'error', message: '记录已过期。'};
+      app.detail = {kind: 'error', message: '这条请求记录已过期。', retry: false};
       app.detailWarning = '';
       app.selected = '';
     } else {
       if (!readingDetail) app.warning = '读取失败，当前显示的快照可能已过期。';
-      if (app.selected) app.detailWarning = '读取失败，详情可能已过期。';
+      if (app.selected && app.detail?.kind === 'ready') {
+        app.detailWarning = '刷新失败，当前显示上一次读取的详情。';
+      } else if (app.selected && !unsafeSearch) {
+        app.detail = {kind: 'error', message: '未能读取请求详情，请检查连接后重试。', retry: true};
+      }
     }
   } finally {
     clearTimeout(timeout);
@@ -590,7 +600,7 @@ async function poll(heartbeat) {
 }
 
 export function handleVisibilityChange() {
-  if (app.snapshot) schedule();
+  if (app.snapshot) schedule(app.detail?.kind === 'loading');
 }
 
 export function handleStorage(event) {
@@ -609,7 +619,17 @@ export function handlePageShow(event) {
 }
 
 export function handleKeydown(event) {
-  if (!app.snapshot || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!app.snapshot || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'Tab' && (app.settings.open || app.inspectorOpen)) {
+    const dialog = document.getElementById(app.settings.open ? 'settings' : 'inspector');
+    const controls = dialog.querySelectorAll('button:enabled, input:enabled, [tabindex="0"]');
+    const first = controls[0], last = controls[controls.length - 1];
+    if (document.activeElement === (event.shiftKey ? first : last) || !dialog.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+    return;
+  }
   if (event.key === 'Escape' && app.settings.open) {
     event.preventDefault();
     closeSettings();
@@ -626,7 +646,7 @@ export function handleKeydown(event) {
   }
 
   if (inField) return;
-  if (event.key === '/') {
+  if (event.key === '/' && !app.inspectorOpen) {
     event.preventDefault();
     setTimeout(() => document.getElementById('query')?.focus(), 0);
   } else if (event.key === 'r' || event.key === 'R') {

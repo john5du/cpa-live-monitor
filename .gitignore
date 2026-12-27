@@ -43,3 +43,5 @@
 /frontend/.vite/
 /frontend/coverage/
 /internal/web/dist/
+.hallmark/
+output/

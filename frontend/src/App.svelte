@@ -3,7 +3,6 @@
     app,
     pageLimit,
     moreStatuses,
-    hasActiveFilters,
     setStatus,
     resetFilters,
     onQueryInput,
@@ -14,11 +13,8 @@
     stepDetail,
     changeOffset,
     updatePrices,
-    closeSettings,
     openSettings,
-    saveSettings,
     lock,
-    restoreKey,
     submitAuth,
     retryConnect,
     setPaused,
@@ -51,7 +47,8 @@
   let hasNav = $derived(navIdx >= 0 && items.length > 0);
   let filtered = $derived(app.currentStatus !== 'all' || app.query.trim().length > 0);
   let emptyVisible = $derived(!!snapshot && snapshot.total === 0);
-  let freshText = $derived(snapshot ? `${app.paused ? '已暂停' : '最近刷新'} ${time(snapshot.server_time_ms)}` : '');
+  let freshLabel = $derived(app.paused ? '已暂停' : '最近刷新');
+  let freshTime = $derived(snapshot ? time(snapshot.server_time_ms) : '');
   let activeText = $derived(snapshot ? `${snapshot.active_count} 进行中` : '');
   let countText = $derived(snapshot ? `共 ${number(snapshot.total)} 条记录` : '');
   let pageText = $derived(snapshot ? `${1 + app.offset / pageLimit} / ${Math.max(1, Math.ceil(snapshot.total / pageLimit))}` : '');
@@ -65,15 +62,8 @@
     submitAuth();
   }
 
-  function activeKeydown(event) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleActiveFilter();
-    }
-  }
-
   function queryKeydown(event) {
-    if (event.key !== 'Escape') return;
+    if (event.isComposing || event.key !== 'Escape') return;
     if (app.query) {
       event.preventDefault();
       clearQuery();
@@ -118,47 +108,50 @@
   <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3.5h.01"/></symbol>
   <symbol id="reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
   <symbol id="settings-icon" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
 </svg>
 
-<main>
+<main inert={app.inspectorOpen || app.settings.open}>
   <header>
     <div class="brand">
       <h1>实时请求</h1>
-      <span
+      <button
         id="active"
         class={['badge active', (snapshot?.active_count ?? 0) > 0 && 'has-live', app.currentStatus === 'active' && 'is-filtering']}
-        role="button"
-        tabindex="0"
+        type="button"
         title="点击切换仅看进行中"
         aria-pressed={String(app.currentStatus === 'active')}
         hidden={!snapshot}
         onclick={toggleActiveFilter}
-        onkeydown={activeKeydown}
-      >{activeText}</span>
+      >{activeText}</button>
     </div>
     <div class="actions">
-      <span id="fresh" class="fresh" data-state={snapshot ? (app.paused ? 'paused' : 'live') : undefined} hidden={!snapshot}>{freshText}</span>
+      <span id="fresh" class="fresh" data-state={app.paused ? 'paused' : 'live'} hidden={!snapshot} title={`${freshLabel} ${freshTime}`}>
+        <span class="fresh-label">{freshLabel}</span>
+        <span class="fresh-time mono">{freshTime}</span>
+      </span>
       <button id="theme" class="icon-btn" type="button" title={theme.label} aria-label={theme.label} onclick={toggleTheme}><svg aria-hidden="true"><use href={`#${theme.icon}`} /></svg></button>
       <button id="logout" class="icon-btn" type="button" hidden={!snapshot} title="忘记密钥并锁定" aria-label="忘记密钥并锁定" onclick={() => lock()}><svg aria-hidden="true"><use href="#lock" /></svg></button>
     </div>
   </header>
 
   <section id="auth" hidden={!!snapshot}>
-    <form class="panel auth-card" autocomplete="off" onsubmit={submit}>
+    <form class="panel auth-card" autocomplete="off" hidden={app.restoreVisible} onsubmit={submit}>
       <label class="key" for="key"><svg aria-hidden="true"><use href="#lock" /></svg>管理密钥</label>
       <div class="field">
-        <input id="key" type="password" required autocomplete="off" maxlength="2048" value={app.keyInput} disabled={app.formBusy} oninput={e => app.keyInput = e.currentTarget.value} />
+        <input id="key" type="password" required placeholder="请输入 CPA 管理密钥" autocomplete="off" maxlength="2048" value={app.keyInput} disabled={app.formBusy} oninput={e => app.keyInput = e.currentTarget.value} />
         <label class="remember" title="在此浏览器记住管理密钥" hidden={!app.rememberVisible}>
           <input id="remember" type="checkbox" autocomplete="off" aria-label="在此浏览器记住管理密钥" aria-describedby="remember-note" checked={app.rememberChecked} disabled={app.formBusy} onchange={e => app.rememberChecked = e.currentTarget.checked} />
           <svg aria-hidden="true"><use href="#bookmark" /></svg>
         </label>
       </div>
       <small id="remember-note">将在此浏览器明文保存密钥，退出 CPA 面板不会清除。</small>
-      {#if app.hint}<p id="hint" role="alert" class={app.hintConnecting ? 'connecting' : undefined}>{app.hint}</p>{/if}
-      <button class="primary" type="submit" disabled={app.formBusy}>进入</button>
+      {#if app.hint}<p id="hint" role="alert">{app.hint}</p>{/if}
+      <button class="primary" type="submit" disabled={app.formBusy}>{app.formBusy ? '正在连接…' : '进入'}</button>
     </form>
     <div id="restore" class="panel auth-card" hidden={!app.restoreVisible}>
-      <p id="restore-status" role="status">{app.restoreStatus}</p>
+      <p id="restore-status" role="status" class={app.retryVisible ? 'failed' : undefined}><svg aria-hidden="true"><use href={app.retryVisible ? '#alert' : '#refresh'}/></svg>{app.restoreStatus}</p>
       <button id="retry" class="primary" type="button" hidden={!app.retryVisible} onclick={retryConnect}>重新连接</button>
       <button id="forget" class="btn-ghost" type="button" onclick={() => lock()}>忘记密钥</button>
     </div>
@@ -167,7 +160,7 @@
   <section id="log" class="panel" hidden={!snapshot}>
     <div class="toolbar">
       <div class="toolbar-filters">
-        <label class={['search', app.query.length > 0 && 'has-value']}>
+        <div class={['search', app.query.length > 0 && 'has-value']}>
           <svg class="search-icon" aria-hidden="true"><use href="#search" /></svg>
           <input
             id="query"
@@ -183,7 +176,7 @@
           />
           <kbd class="kbd" aria-hidden="true">/</kbd>
           <button id="clear-query" class="clear-btn" type="button" hidden={app.query.length === 0} aria-label="清空搜索" onclick={onClearQuery}><svg aria-hidden="true"><use href="#close" /></svg></button>
-        </label>
+        </div>
         <div class="status-segment" role="group" aria-label="按请求状态筛选">
           {#each tabs as tab}
             <button class="status-tab" type="button" data-status={tab.value} aria-pressed={String(app.currentStatus === tab.value)} onclick={() => setStatus(tab.value, true)}>{tab.label}</button>
@@ -198,7 +191,7 @@
             <svg class="select-arrow" aria-hidden="true"><use href="#chevron-down" /></svg>
           </div>
         </div>
-        <button id="reset-filters" class="btn-ghost" type="button" hidden={!hasActiveFilters()} title="清除搜索与状态筛选" onclick={resetFilters}><svg aria-hidden="true"><use href="#reset" /></svg><span>重置</span></button>
+        <button id="reset-filters" class="btn-ghost" type="button" disabled={!filtered} aria-label="重置筛选" title="清除搜索与状态筛选" onclick={resetFilters}><svg aria-hidden="true"><use href="#reset" /></svg><span>重置</span></button>
       </div>
       <div class="actions">
         <button id="open-settings" class="icon-btn" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" onclick={openSettings}><svg aria-hidden="true"><use href="#settings-icon" /></svg></button>
@@ -239,7 +232,7 @@
             <span class="empty-icon" aria-hidden="true"><svg><use href="#pulse" /></svg></span>
             <div class="empty-copy">
               <strong>{filtered ? '没有匹配的请求' : '暂无请求记录'}</strong>
-              <span>{filtered ? '请尝试其他关键词或状态筛选。' : '新的模型请求会自动出现在这里。'}</span>
+              <span>{filtered ? '请尝试其他关键词或状态筛选。' : app.paused ? '已暂停自动刷新，可手动刷新或恢复。' : '新的模型请求会自动出现在这里。'}</span>
             </div>
             <button id="empty-reset" class="btn-secondary" type="button" hidden={!filtered} onclick={resetFilters}>重置筛选</button>
           </div>
@@ -253,45 +246,55 @@
           </div>
         </footer>
       </div>
-      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-      <div id="inspector-backdrop" class="inspector-backdrop" role="presentation" hidden={!app.inspectorOpen} onclick={() => closeInspector()}></div>
-      <aside id="inspector" class="inspector" aria-labelledby="detail-title" hidden={!app.inspectorOpen}>
-        <header>
-          <div class="detail-header-title">
-            <h2 id="detail-title">请求详情</h2>
-            <span id="detail-position" class="detail-position mono" hidden={!hasNav}>{detailPosition}</span>
-          </div>
-          <div class="detail-header-actions">
-            <div class="detail-nav">
-              <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled={!hasNav || navIdx <= 0} onclick={() => stepDetail(-1)}><svg aria-hidden="true"><use href="#chevron-up" /></svg></button>
-              <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled={!hasNav || navIdx >= items.length - 1} onclick={() => stepDetail(1)}><svg aria-hidden="true"><use href="#chevron-down" /></svg></button>
-            </div>
-            <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情" onclick={() => closeInspector()}><svg aria-hidden="true"><use href="#close" /></svg></button>
-          </div>
-        </header>
-        {#if app.detailWarning}<p id="detail-warning" class="banner" role="status">{app.detailWarning}</p>{/if}
-        <div id="detail">
-          {#if app.detail?.kind === 'loading'}
-            <div class="detail-skeleton" aria-busy="true">
-              <span class="visually-hidden" role="status">正在读取详情…</span>
-              <span class="skel-line skel-line--sm" aria-hidden="true"></span>
-              <span class="skel-line skel-line--lg" aria-hidden="true"></span>
-              <div class="skel-kpi" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-              <div class="skel-rows" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            </div>
-          {:else if app.detail?.kind === 'error'}
-            <p class="notice notice--error" role="alert">{app.detail.message}</p>
-          {:else if app.detail?.kind === 'ready'}
-            <Detail detail={app.detail.data} accounts={app.accounts} hosts={app.hosts} />
-          {/if}
-        </div>
-      </aside>
     </div>
   </section>
 </main>
 
+<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+<div id="inspector-backdrop" class="inspector-backdrop" role="presentation" hidden={!app.inspectorOpen} onclick={() => closeInspector()}></div>
+<div id="inspector" class="inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden={!app.inspectorOpen}>
+  <header>
+    <div class="detail-header-title">
+      <h2 id="detail-title">请求详情</h2>
+      <span id="detail-position" class="detail-position mono" hidden={!hasNav}>{detailPosition}</span>
+    </div>
+    <div class="detail-header-actions">
+      <div class="detail-nav">
+        <button id="detail-prev" class="icon-btn" type="button" title="上一条 (↑)" aria-label="上一条请求" disabled={!hasNav || navIdx <= 0} onclick={() => stepDetail(-1)}><svg aria-hidden="true"><use href="#chevron-up" /></svg></button>
+        <button id="detail-next" class="icon-btn" type="button" title="下一条 (↓)" aria-label="下一条请求" disabled={!hasNav || navIdx >= items.length - 1} onclick={() => stepDetail(1)}><svg aria-hidden="true"><use href="#chevron-down" /></svg></button>
+      </div>
+      <button id="dismiss" class="icon-btn" type="button" title="关闭详情 (Esc)" aria-label="关闭详情" onclick={() => closeInspector()}><svg aria-hidden="true"><use href="#close" /></svg></button>
+    </div>
+  </header>
+  {#if app.detailWarning}<p id="detail-warning" class="banner" role="status">{app.detailWarning}</p>{/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (抽屉内容需要支持键盘滚动) -->
+  <div id="detail" role="region" aria-label="详情内容" tabindex="0">
+    {#if app.detail?.kind === 'loading'}
+      <div class="detail-skeleton" aria-busy="true">
+        <span class="visually-hidden" role="status">正在读取详情…</span>
+        <span class="skel-line skel-line--sm" aria-hidden="true"></span>
+        <span class="skel-line skel-line--lg" aria-hidden="true"></span>
+        <div class="skel-kpi" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <div class="skel-rows" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      </div>
+    {:else if app.detail?.kind === 'error'}
+      <div class="detail-error">
+        <svg aria-hidden="true"><use href="#alert" /></svg>
+        <p role="alert">{app.detail.message}</p>
+        {#if app.detail.retry}
+          <button class="btn-secondary" type="button" onclick={() => openDetail(app.selected)}>重新读取</button>
+        {:else}
+          <button class="btn-secondary" type="button" onclick={() => closeInspector()}>返回列表</button>
+        {/if}
+      </div>
+    {:else if app.detail?.kind === 'ready'}
+      <Detail detail={app.detail.data} accounts={app.accounts} hosts={app.hosts} />
+    {/if}
+  </div>
+</div>
+
 <Settings />
 
-{#if toastState.message}
+{#if snapshot && toastState.message}
   <div id="toast" class="toast" role="status" aria-live="polite">{toastState.message}</div>
 {/if}

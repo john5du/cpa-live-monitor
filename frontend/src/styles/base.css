@@ -20,7 +20,8 @@ html, body {
 html {
   scrollbar-color: var(--color-muted) var(--color-paper);
   scroll-padding-top: var(--space-3xl);
-  font: var(--body-weight) var(--text-sm)/1.45 var(--font-body);
+  /* 字阶以浏览器根字号为基准，避免在 rem 上再次缩放。 */
+  font: var(--body-weight) 100%/1.45 var(--font-body);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -31,6 +32,7 @@ body, h1, h2, h3, p, dl, dd, ol {
 }
 
 body {
+  font-size: var(--text-sm);
   background: var(--color-paper);
   color: var(--color-ink);
   caret-color: var(--color-accent);
@@ -162,6 +164,7 @@ svg {
   bottom: var(--space-lg);
   z-index: var(--z-toast);
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(90%, 520px);
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-input);
@@ -170,9 +173,7 @@ svg {
   color: var(--color-graphite-ink);
   font-size: var(--text-xs);
   line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   pointer-events: none;
   animation: fade-in var(--dur-micro) var(--ease-out);
 }
@@ -186,7 +187,7 @@ small, p, footer, #empty, .sub {
 .fresh {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-2xs);
   padding: var(--space-3xs) var(--space-xs);
   border-left: 2px solid var(--color-rule-2);
   font-size: var(--text-xs);
@@ -244,6 +245,10 @@ button, select {
   font-weight: 500;
 }
 
+button, select, input, .remember, tbody tr {
+  -webkit-tap-highlight-color: var(--color-selection);
+}
+
 button {
   justify-content: center;
   gap: var(--space-2xs);
@@ -273,6 +278,7 @@ button.btn-ghost svg {
 
 button.icon-btn {
   position: relative;
+  flex: none;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
   padding: 0;
@@ -284,8 +290,8 @@ button.icon-btn {
 }
 
 button.icon-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
 button.primary {
@@ -351,15 +357,15 @@ select:disabled {
 /* 输入框统一采用恒定 1px 描边 + 即时内嵌焦点环 */
 input {
   background: var(--color-paper);
-  border: var(--rule-hair) solid var(--color-muted);
+  border: var(--rule-hair) solid var(--color-rule-2);
   outline: 2px solid transparent;
   outline-offset: -3px;
 }
 
-input:focus-visible {
+input:focus {
   outline: 2px solid var(--color-focus);
-  outline-offset: -3px;
-  border-color: var(--color-ink-2);
+  outline-offset: -2px;
+  border-color: var(--color-focus);
   background: var(--color-paper);
 }
 
@@ -377,26 +383,11 @@ tr:focus-visible,
   outline-offset: 2px;
 }
 
-/* 触屏设备扩展所有控件点击热区至至少 44px */
+/* 使用真实控件尺寸，避免扩大的伪元素盖住相邻操作。 */
 @media (pointer: coarse) {
-  button,
-  #active,
-  .status-tab,
-  .clear-btn,
-  footer button {
-    position: relative;
-  }
-  button::after,
-  #active::after,
-  .status-tab::after,
-  footer button::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-  }
-  .clear-btn::after {
-    content: "";
-    position: absolute;
-    inset: -8px;
+  :root {
+    --control-height: 40px;
+    --control-height-sm: 36px;
+    --control-height-lg: 44px;
   }
 }
