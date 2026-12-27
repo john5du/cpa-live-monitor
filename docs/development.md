@@ -12,7 +12,7 @@
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
 - [Fast 标记](../frontend/src/components/FastBadge.svelte)读取生命周期元数据 `service_tier`，缺失时由关联用量的 `ServiceTier` 补充。只保留白名单档位，`fast` 和 `priority` 统一为 `priority`。最后一次尝试有可关联的 `EffectiveServiceTier` 时，按该转发档位显示标记。`ResponseServiceTier` 仅供详情对照。无需读取正文，不按模型名、思考强度或生成速度推断。
 - [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
-- [前端](../frontend/)：使用 Svelte 5 + Vite，源码在 `frontend/src`，构建产物输出到被忽略的 `internal/web/dist`，由 Go `//go:embed` 嵌入后经[静态资源表](../internal/web/assets.go)逐文件注册给宿主。`make frontend` 重新安装依赖并构建；`make check`、`make linux-amd64` 会自动先构建前端，直接在干净工作区运行 `go test ./...` 前需先执行 `make frontend`。构建产物不入库，CI 从源码构建，发布时先同步版本再构建。
+- [前端](../frontend/)：使用 Svelte 5 + Vite，源码在 `frontend/src`，构建产物输出到被忽略的 `internal/web/dist`，由 Go `//go:embed` 嵌入后经[静态资源表](../internal/web/assets.go)逐文件注册给宿主。`make frontend` 重新安装依赖并构建。`make check` 和两个架构的构建目标都会先构建前端，直接在干净工作区运行 `go test ./...` 前需先执行 `make frontend`。构建产物不入库，CI 从源码构建，发布时先同步版本再构建。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
 - [访问 IP 与局域网主机名](../internal/cpa/ip.go)：`observe` 仅从入站请求头按 `X-Forwarded-For` → `Forwarded` → `X-Real-IP` → `CF-Connecting-IP` → `True-Client-IP` 顺序提取并校验规范化 IP，同时兼容读取宿主未来可能透传的 `Metadata` IP 字段；当前 CPA 插件 ABI 未向插件传递直连 TCP `RemoteAddr`，因此无转发头时为空。请求路径零 I/O。[主机名反查](../internal/cpa/hosts.go)仅在带有效 `viewer` 的列表查询时对当前页与已打开详情中的私网/链路本地/CGNAT IP 使用纯 Go `net.Resolver{PreferGo: true}` 查 `/etc/hosts` 与 DNS PTR（不发 mDNS），结果带 TTL 与并发上限缓存在内存中，最后页面离开或插件静默时清空。
 
@@ -33,7 +33,7 @@
 
 ## 本地检查
 
-需要 Git、Go 1.26.10+、Make、CGO、本机 C 编译器、Node.js 22.12+ 和 npm。
+需要 Git、Go 1.26.10+、Make、CGO、本机 C 编译器、Node.js 22.12+ 和 npm。发布脚本测试还需 Bash、`zip`、`unzip` 和 `shasum`。
 
 ```sh
 make check
@@ -49,9 +49,11 @@ git diff --cached --check
 | 命令 | 用途 |
 | --- | --- |
 | `make frontend` | 安装前端依赖并执行 Vite 构建，输出到 `internal/web/dist`。 |
-| `make linux-amd64` | 先构建前端，再生成 `dist/live-monitor.so` 和 `.so.sha256`。需要 `shasum`；跨平台构建需通过 `CC` 指定 Linux amd64 的 glibc 编译器。 |
-| `make package` | 重新构建并[打包](../scripts/package.sh)，另需 Bash、`zip`、`unzip` 和 Go 工具链的许可文件；打包会附上 Svelte 许可。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。 |
-| `make integration-linux-amd64` | 仅在原生 Linux amd64 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
+| `make linux-amd64`、`make linux-arm64` | 先构建前端，再生成 `dist/live-monitor.so` 和 `.so.sha256`。跨平台构建需通过 `CC` 指定目标 Linux 架构的 glibc 编译器。 |
+| `make package-linux-amd64`、`make package-linux-arm64` | 重新构建并[打包](../scripts/package.sh)，生成带架构名的 ZIP、`.zip.sha256` 和单架构 `checksums.txt`。`make package` 仍默认打包 amd64。 |
+| `make integration-linux-amd64`、`make integration-linux-arm64` | 仅在对应架构的原生 Linux 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
+
+两个架构共用本地 `dist/live-monitor.so` 和 `dist/checksums.txt`，并行构建请使用独立工作目录。打包会检查动态库的目标架构，附上 Go 工具链、所链接依赖和 Svelte 的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。
 
 已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、缓存率与自定义单价、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
 
@@ -81,7 +83,8 @@ playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板嵌入�
 发版前确认要发布的改动已进入默认分支。可在有完整历史和标签的本地仓库运行 `node scripts/prepare-release.mjs patch` 预览版本和说明，不写文件。说明按从旧到新列出上个正式版本以来的提交标题，跳过同步版本的提交。无需手动改版本、写说明或打标签。
 
 1. [准备脚本](../scripts/prepare-release.mjs)以 [VERSION](../VERSION) 为准，检查并同步前端 `package.json` 和锁文件，生成 `.github/release-notes/vX.Y.Z.md`。版本不一致、目标标签或说明已存在时停止。
-2. [CI](../.github/workflows/ci.yml) 用新版本运行 `make check` 和 `make integration-linux-amd64`，由隔离的 CPA 实例加载 ZIP 内的动态库。版本编入动态库，插件 ID 和文件名仍为 `live-monitor` 和 `live-monitor.so`。
-3. 发布任务核对同次构建的 ZIP、SHA-256、包内版本和说明，将版本提交和轻量标签 `vX.Y.Z` 一起推送，再公开 `live-monitor_X.Y.Z_linux_amd64.zip`、对应的 `.zip.sha256` 和 `checksums.txt`。[插件清单](../registry.json) 使用 `github-release` 安装，不会自动加入官方商店。
+2. [CI](../.github/workflows/ci.yml) 在 Linux amd64 和 arm64 原生运行器上分别执行 `make check` 和对应的宿主集成测试，使用隔离的 CPA 实例加载 ZIP 内的动态库。版本编入动态库，插件 ID 和文件名仍为 `live-monitor` 和 `live-monitor.so`。
+3. 两边都通过后，[汇总脚本](../scripts/collect-release.sh)核对两份 ZIP 的 SHA-256、包内版本、说明和架构，合并为一份 `checksums.txt`。缺包或校验失败时停止发布。
+4. 发布任务将版本提交和轻量标签 `vX.Y.Z` 一起推送，再公开两个架构的 ZIP、各自的 `.zip.sha256` 和共用的 `checksums.txt`。[插件清单](../registry.json) 使用 `github-release` 安装，不会自动加入官方商店。
 
 仓库需允许发布任务写入默认分支、标签和 Release。构建期间分支有新提交时，请从最新提交重新发起。若标签已推送但发布失败，先检查该标签对应的 Release 和同次运行的构建产物，补齐该版本，避免再次升版。

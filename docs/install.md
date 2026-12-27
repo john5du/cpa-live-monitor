@@ -1,23 +1,31 @@
 # 安装 CPA Live Monitor
 
-发布包面向 **Linux x86-64 / glibc**。请使用支持原生 ABI v2 动态库插件的 CLIProxyAPI（CPA）构建，不能使用 `no-plugin` 版。插件在 CPA 进程内运行，请仅使用可信来源的动态库。先在隔离环境验证，并备份原配置和旧版插件。
+发布包面向使用 glibc 的 **Linux amd64 和 arm64**。请使用支持原生 ABI v2 动态库插件的 CLIProxyAPI（CPA）构建，不能使用 `no-plugin` 版。插件在 CPA 进程内运行，请仅使用可信来源的动态库。先在隔离环境验证，并备份原配置和旧版插件。
 
 ## 1. 获取并校验
 
-- 从源码构建：在 Linux amd64 上用 Go 1.26.10+、CGO 和系统 C 编译器运行 `make linux-amd64`。在 `dist/` 下运行 `shasum -a 256 -c live-monitor.so.sha256`。
-- 使用发布包：从同一可信版本获取 ZIP 和 `checksums.txt`，在只含这两个文件的目录中执行：
+按 **CPA 可执行文件的架构**选择下载包。容器部署时以容器内运行的 CPA 为准。
+
+| CPA 架构 | 发布包文件名 | 原生构建命令 |
+| --- | --- | --- |
+| x86-64 / amd64 | `live-monitor_X.Y.Z_linux_amd64.zip` | `make linux-amd64` |
+| AArch64 / arm64 | `live-monitor_X.Y.Z_linux_arm64.zip` | `make linux-arm64` |
+
+从同一可信版本下载一个 ZIP 和对应的 `.zip.sha256`，在只含这两个文件的目录中执行以下命令。若同时下载两种架构的 ZIP，可用 `sha256sum -c checksums.txt` 校验两份，再选择其中一个解压。
 
 ```sh
-sha256sum -c checksums.txt
-unzip live-monitor_*_linux_amd64.zip -d live-monitor
+sha256sum -c live-monitor_*_linux_*.zip.sha256
+unzip live-monitor_*_linux_*.zip -d live-monitor
 (cd live-monitor && sha256sum -c checksums.sha256)
 ```
+
+从源码构建时，在对应架构的 Linux 上用 Go 1.26.10+、CGO 和系统 C 编译器运行表中命令，再到 `dist/` 下运行 `shasum -a 256 -c live-monitor.so.sha256`。
 
 校验失败请停止。校验和用于检测文件损坏，不能代替来源验证。仅需安装 `live-monitor.so`，不用复制头文件、页面或整个 ZIP。
 
 ## 2. 放置文件并启用
 
-1. 确认运行 CPA 的系统或容器是 Linux amd64，且使用 glibc。检查 CPA 的 `plugins.dir`。若有旧版本，先禁用并卸载，**不要覆盖正在加载的动态库**。保守做法是在维护窗口停止实例后再替换。
+1. 确认插件与 CPA 架构一致，运行环境使用 glibc。检查 CPA 的 `plugins.dir`。若有旧版本，先禁用并卸载，**不要覆盖正在加载的动态库**。保守做法是在维护窗口停止实例后再替换。
 2. 将 `live-monitor.so` 放在插件目录根部，例如 `plugins/live-monitor.so`，确保 CPA 进程可读取。插件目录中不要同时保留不同版本的同名插件；备份放到目录外。
 3. 将下列字段合并到现有 CPA 配置。保留原目录和其他插件的配置，不要添加第二个 `plugins` 节点。启用全局插件功能前，检查目录中是否还有其他动态库。
 

@@ -2,8 +2,13 @@
 # 从仓库根目录通过 make package 调用。不将 dist 目录整体打包。
 set -euo pipefail
 export LC_ALL=C TZ=UTC
+arch=${1:-amd64}
+case "$arch" in
+  amd64|arm64) ;;
+  *) echo "不支持的 Linux 架构：$arch" >&2; exit 1 ;;
+esac
 version=$(cat VERSION)
-archive="live-monitor_${version}_linux_amd64.zip"
+archive="live-monitor_${version}_linux_${arch}.zip"
 tmp=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 stage="$tmp/stage"
@@ -13,13 +18,13 @@ cp docs/install.md "$stage/INSTALL.md"
 cp ".github/release-notes/v${version}.md" "$stage/RELEASE.md"
 
 # 只从实际链接的模块收集许可，不打包仓库配置、测试依赖或本机路径。
-go version -m dist/live-monitor.so > "$tmp/modules"
-for setting in GOOS=linux GOARCH=amd64 -buildmode=c-shared CGO_ENABLED=1; do
+go version -m "$stage/live-monitor.so" > "$tmp/modules"
+for setting in GOOS=linux "GOARCH=$arch" -buildmode=c-shared CGO_ENABLED=1; do
   grep -Fqx $'\tbuild\t'"$setting" "$tmp/modules" || { echo "构建参数不匹配: $setting" >&2; exit 1; }
 done
 if grep -q $'^\t=>\t' "$tmp/modules"; then echo '不允许打包替换依赖' >&2; exit 1; fi
 {
-  echo "live-monitor $version linux/amd64"
+  echo "live-monitor $version linux/$arch"
   awk 'NR==1 {print $NF} $1=="dep" {print $2, $3}' "$tmp/modules"
 } > "$stage/build-info.txt"
 

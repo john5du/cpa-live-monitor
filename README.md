@@ -6,7 +6,7 @@
 
 **在 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 管理面板中查看实时请求日志**
 
-`原生 ABI v2` · `Linux amd64 / glibc` · [MIT](LICENSE)
+`原生 ABI v2` · `Linux amd64 / arm64 · glibc` · [MIT](LICENSE)
 
 [功能](#功能) · [安装](#安装) · [使用说明](#使用说明) · [常见问题](#常见问题) · [开发与发布](docs/development.md)
 
@@ -30,9 +30,9 @@
 
 ## 安装
 
-发布包面向 **Linux x86-64 / glibc**，需使用支持原生 ABI v2 动态库插件的 CPA 构建。插件 ID、动态库基础名和配置键均为 **`live-monitor`**。
+发布包面向使用 glibc 的 **Linux amd64（x86-64）和 arm64（AArch64）**，需使用支持原生 ABI v2 动态库插件的 CPA 构建。插件 ID、动态库基础名和配置键均为 **`live-monitor`**。
 
-1. 从 [Releases](https://github.com/john5du/cpa-live-monitor/releases) 获取 ZIP 和 `checksums.txt` 并校验 SHA-256，或在 Linux amd64 上[从源码构建](#本地构建)。
+1. 从 [Releases](https://github.com/john5du/cpa-live-monitor/releases) 选择与 **CPA 进程架构**一致的 `linux_amd64.zip` 或 `linux_arm64.zip`，下载对应的 `.zip.sha256` 并[校验](docs/install.md#1-获取并校验)，也可[从源码构建](#本地构建)。
 2. 将 `live-monitor.so` 放到 CPA 的插件目录根部，例如 `plugins/live-monitor.so`；升级时不要覆盖已加载的动态库。
 3. 合并以下配置后，按原方式启动或在维护窗口重启 CPA：
 
@@ -66,15 +66,16 @@ plugins:
 
 ## 本地构建
 
-需要 Go 1.26.10+、CGO、C 编译器、Make、Node.js 22.12+、npm 和 `shasum`。发版脚本测试还需 Git，打包另需 Bash、`zip` 和 `unzip`。
+需要 Go 1.26.10+、CGO、C 编译器、Make、Node.js 22.12+、npm 和 `shasum`。检查和打包还需 Git、Bash、`zip` 和 `unzip`。
 
 ```sh
 make check         # 构建前端，并检查格式、依赖、静态检查、测试和竞态检测
-make linux-amd64   # 构建前端并生成 dist/live-monitor.so 和对应的 SHA-256
-make package       # 发布用 ZIP、ZIP.sha256 和 checksums.txt
+make linux-amd64   # x86-64，生成 dist/live-monitor.so 和对应的 SHA-256
+make linux-arm64   # ARM64，输出路径相同，按目标架构二选一
+make package       # 打包 amd64，ARM64 使用 make package-linux-arm64
 ```
 
-在原生 Linux amd64 上运行 `make integration-linux-amd64` 可验证 CPA 能否实际加载发布包。更多见[开发与发布](docs/development.md)。
+在对应架构的原生 Linux 上运行 `make integration-linux-amd64` 或 `make integration-linux-arm64` 可验证 CPA 能否实际加载发布包。更多见[开发与发布](docs/development.md)。
 
 ## 许可证
 
