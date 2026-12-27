@@ -1,20 +1,31 @@
-name: Release draft
+name: Release
+run-name: Release (${{ inputs.level }})
 
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      level:
+        description: 版本升级级别
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
   verify:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     uses: ./.github/workflows/ci.yml
-  draft:
+    with:
+      release_level: ${{ inputs.level }}
+
+  publish:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -23,23 +34,52 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: live-monitor-linux-amd64
           path: artifacts
-      - name: Check tested artifacts and create a draft
+      - name: Match the tested package against the release commit
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          LEVEL: ${{ inputs.level }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          if [[ $(git rev-parse "origin/$DEFAULT_BRANCH") != "$GITHUB_SHA" ]]; then
+            echo "默认分支已更新，请重新运行发布流程" >&2
+            exit 1
+          fi
+          # 从同一提交重新生成版本文件，不在有写权限的任务里执行构建或测试。
+          node scripts/prepare-release.mjs "$LEVEL" --write > /dev/null
           version=$(cat VERSION)
-          test "$TAG" = "v$version"
+          tag="v$version"
           archive="live-monitor_${version}_linux_amd64.zip"
-          cd artifacts
-          sha256sum "$archive" | cmp - checksums.txt
-          cmp "$archive.sha256" checksums.txt
-          gh release create "$TAG" --verify-tag --draft --title "$TAG" \
-            --notes-file "../.github/release-notes/$TAG.md" \
-            "$archive" "$archive.sha256" checksums.txt
+          notes=".github/release-notes/$tag.md"
+          (cd artifacts && sha256sum "$archive" | cmp - checksums.txt && cmp "$archive.sha256" checksums.txt)
+          unzip -p "artifacts/$archive" VERSION | cmp - VERSION
+          unzip -p "artifacts/$archive" RELEASE.md | cmp - "$notes"
+          tail -n +3 "$notes" > "$RUNNER_TEMP/release-notes.md"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION frontend/package.json frontend/package-lock.json "$notes"
+          git diff --cached --check
+          git commit -m "chore: 同步版本 $tag"
+          git tag "$tag"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "ARCHIVE=artifacts/$archive" >> "$GITHUB_ENV"
+      - name: Push version and tag together, then publish the verified files
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git -c credential.helper='!gh auth git-credential' push --atomic origin \
+            "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "$ARCHIVE" "$ARCHIVE.sha256" artifacts/checksums.txt

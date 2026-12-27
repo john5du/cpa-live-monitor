@@ -9,7 +9,7 @@ check: frontend fmt-check
 	go vet -tags integration ./integration
 	go test ./...
 	go test -race ./...
-	node --test frontend/tests/*.test.js
+	node --test frontend/tests/*.test.js scripts/*.test.mjs
 	node --check integration/browser.js
 	node --check integration/embedded.js
 

@@ -66,7 +66,7 @@ plugins:
 
 ## 本地构建
 
-需要 Go 1.26.10+、CGO、C 编译器、Make、Node.js 22.12+、npm 和 `shasum`；打包另需 Bash、`zip` 和 `unzip`。
+需要 Go 1.26.10+、CGO、C 编译器、Make、Node.js 22.12+、npm 和 `shasum`。发版脚本测试还需 Git，打包另需 Bash、`zip` 和 `unzip`。
 
 ```sh
 make check         # 构建前端，并检查格式、依赖、静态检查、测试和竞态检测

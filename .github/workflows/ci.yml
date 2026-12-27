@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_level:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -13,6 +17,7 @@ permissions:
 jobs:
   linux-amd64:
     if: >-
+      inputs.release_level != '' ||
       github.ref_type == 'tag' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
@@ -38,6 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ inputs.release_level && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -46,6 +52,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
+      - name: Prepare release metadata before building
+        if: inputs.release_level != ''
+        env:
+          LEVEL: ${{ inputs.release_level }}
+        run: |
+          node scripts/prepare-release.mjs "$LEVEL" --write >> "$GITHUB_STEP_SUMMARY"
+          echo "RELEASE_TAG=v$(cat VERSION)" >> "$GITHUB_ENV"
       - name: Check source and metadata
         run: |
           node --check integration/browser.js
