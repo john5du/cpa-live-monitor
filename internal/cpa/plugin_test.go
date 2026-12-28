@@ -75,12 +75,12 @@ func TestRegistration(t *testing.T) {
 			((r.Method == "GET" && r.Path != api+"watch") ||
 				(r.Method == "POST" && (r.Path == api+"watch" || r.Path == api+"prices")) ||
 				(r.Method == "PUT" && (r.Path == api+"watch" || r.Path == api+"settings")) ||
-				(r.Method == "DELETE" && r.Path == api+"watch"))
+				(r.Method == "DELETE" && (r.Path == api+"watch" || r.Path == api+"requests")))
 		if !allowed {
 			t.Fatal(r)
 		}
 	}
-	if len(declared.Resources) != 1+len(web.ResourcePaths()) || len(declared.Routes) != 8 || declared.Resources[0].Menu != "实时请求" {
+	if len(declared.Resources) != 1+len(web.ResourcePaths()) || len(declared.Routes) != 9 || declared.Resources[0].Menu != "实时请求" {
 		t.Fatal(declared)
 	}
 	for _, r := range declared.Resources[1:] {
@@ -281,6 +281,7 @@ func TestWatchLifecycle(t *testing.T) {
 	call("POST", api+"watch", url.Values{"viewer": {strings.Repeat("z", 32)}}, 400)
 	call("GET", api+"requests", nil, 200)
 	call("GET", api+"requests", viewer, 410)
+	call("DELETE", api+"requests", viewer, 410)
 	call("PUT", api+"watch", viewer, 410)
 	if w.Current() != nil {
 		t.Fatal("未显式加入就开始记录")
@@ -304,6 +305,23 @@ func TestWatchLifecycle(t *testing.T) {
 	id := url.Values{"id": {page.Items[0].ID}}
 	now = now.Add(time.Minute)
 	call("GET", api+"detail", id, 200) // 列表轮询已续期。
+	call("DELETE", resource+"requests", viewer, 404)
+	call("DELETE", api+"requests", nil, 400)
+	call("DELETE", api+"requests", url.Values{"viewer": {strings.Repeat("z", 32)}}, 400)
+	call("DELETE", api+"requests", url.Values{"viewer": {strings.Repeat("0", 32)}}, 410)
+	call("GET", api+"detail", id, 200)
+	call("DELETE", api+"requests", viewer, 204)
+	call("GET", api+"detail", id, 404)
+	if json.Unmarshal(call("GET", api+"requests", viewer, 200), &page) != nil || page.Total != 0 || page.Active != 0 {
+		t.Fatal("清空后仍有记录")
+	}
+	call("DELETE", api+"requests", viewer, 204)
+	req.RequestID = "after-clear"
+	invoke(t, h, pluginabi.MethodRequestInterceptBefore, req, nil)
+	if json.Unmarshal(call("GET", api+"requests", viewer, 200), &page) != nil || page.Total != 1 {
+		t.Fatal("清空后未继续记录")
+	}
+	id = url.Values{"id": {page.Items[0].ID}}
 	call("DELETE", api+"watch", viewer, 204)
 	call("GET", api+"requests", viewer, 410)
 	call("GET", api+"detail", id, 404)

@@ -52,6 +52,51 @@ func TestSharedWindow(t *testing.T) {
 	}
 }
 
+func TestClearSharedWindow(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	w := NewWatchers(func() time.Time { return now })
+	defer w.Close()
+	a, b := [16]byte{1}, [16]byte{2}
+	old := w.Watch(a, true)
+	now = now.Add(viewerTTL / 2)
+	w.Watch(b, true)
+	old.Before(req("done"))
+	old.Complete(req("done"), Completion{Status: "succeeded"})
+	old.Before(req("active"))
+	old.Use(usage("pending"))
+	row := old.List(Query{}).Items[0]
+	now = now.Add(time.Second)
+	if !w.Clear(a) {
+		t.Fatal("有效页面无法清空")
+	}
+	next := w.Current()
+	if next == nil || next == old || len(w.viewers) != 2 {
+		t.Fatal("清空未切换记录库或断开了页面")
+	}
+	old.Before(req("late"))
+	next.After(req("active"), pick("late"))
+	next.Complete(req("active"), Completion{Status: "succeeded"})
+	if p := next.List(Query{}); p.Total != 0 || p.Active != 0 || p.Dropped != 0 {
+		t.Fatal("清空后仍有旧记录", p)
+	}
+	if _, ok := next.Detail(row.ID); ok {
+		t.Fatal("清空后仍可查询旧详情")
+	}
+	next.Before(req("new"))
+	next.After(req("new"), pick("pending"))
+	if only(t, next).Metrics != nil {
+		t.Fatal("待关联用量跨越了清空操作")
+	}
+	now = now.Add(viewerTTL/2 - time.Second)
+	if w.Clear(a) || w.Current() != next || only(t, next).Status != "active" {
+		t.Fatal("清空延长了页面有效期，或过期页面清空了其他页面的记录")
+	}
+	now = now.Add(viewerTTL / 2)
+	if w.Clear(b) || w.Current() != nil {
+		t.Fatal("末页过期后仍能清空或开启监听")
+	}
+}
+
 func TestViewerTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := NewWatchers(time.Now)
@@ -97,6 +142,7 @@ func TestConcurrentWatchers(t *testing.T) {
 			for range 20 {
 				w.Watch(id, true)
 				w.Current().Before(req("test"))
+				w.Clear(id)
 				w.Watch(id, false).List(Query{})
 				w.Leave(id)
 			}

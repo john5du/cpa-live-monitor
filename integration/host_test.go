@@ -221,6 +221,9 @@ func TestCPA(t *testing.T) {
 	if code, _ := l.send(context.Background(), "POST", management+"prices", "", ""); code != 401 {
 		t.Fatal("匿名更新价表未被拒绝", code)
 	}
+	if code, _ := l.send(context.Background(), "DELETE", management+"requests?viewer="+viewerA, "", ""); code != 401 {
+		t.Fatal("匿名清空记录未被拒绝", code)
+	}
 	if code, _ := l.get(resource+"prices", ""); code != 404 {
 		t.Fatal("公开路由不应提供价表", code)
 	}
@@ -364,6 +367,30 @@ func TestCPA(t *testing.T) {
 		t.Fatal(code)
 	}
 	l.page(t, 8, 0)
+	l.watch(t, "POST", viewerA, l.admin, 204)
+	pending := run(context.Background(), body("hang"))
+	activeID := l.page(t, 9, 1).Items[0].ID
+	if code, _ := l.send(context.Background(), "DELETE", management+"requests?viewer="+viewerA, l.admin, ""); code != 204 {
+		t.Fatal("手动清空失败", code)
+	}
+	l.page(t, 0, 0)
+	for _, oldID := range []string{id, activeID} {
+		if code, _ := l.get(management+"detail?id="+oldID, l.admin); code != 404 {
+			t.Fatal("清空后仍可查询旧详情", code)
+		}
+	}
+	l.watch(t, "PUT", viewerA, l.admin, 204)
+	l.watch(t, "PUT", viewerB, l.admin, 204)
+	if <-pending != 200 {
+		t.Fatal("清空影响了进行中的请求")
+	}
+	l.page(t, 0, 0)
+	l.watch(t, "DELETE", viewerA, l.admin, 204)
+	if <-run(context.Background(), body("after-clear")) != 200 {
+		t.Fatal("清空后新请求失败")
+	}
+	id = l.page(t, 1, 0).Items[0].ID
+	t.Log("已验证手动清空共享记录、进行中请求透传与继续监听")
 	l.watch(t, "DELETE", viewerB, l.admin, 204)
 	l.page(t, 0, 0)
 	l.watch(t, "POST", viewerA, l.admin, 204)

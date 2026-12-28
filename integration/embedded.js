@@ -64,10 +64,15 @@ async page => {
     await rows.first().waitFor({timeout:3000});
     for (const width of [1440,1028,961,960,769,768,690,521,390,320]) {
       await page.setViewportSize({width,height:width === 320 ? 568 : 740});
-      for (const selector of ['.brand','#theme','#logout','#fresh','#query','#update-prices','#reload']) await clearOfHost(selector);
-      if (await frame.locator('.toolbar').evaluate(el => el.scrollWidth > el.clientWidth)) {
-        throw new Error(`操作按钮在 ${width}px 超出工具栏`);
+      for (const selector of ['.brand','#theme','#logout','#fresh','#query','#update-prices','#reload','#clear-records']) await clearOfHost(selector);
+      if (await frame.locator('.toolbar, footer').evaluateAll(els => els.some(el => el.scrollWidth > el.clientWidth))) {
+        throw new Error(`操作按钮在 ${width}px 超出工具栏或底栏`);
       }
+      await frame.locator('#clear-records').click();
+      await clearOfHost('#clear-title');
+      await clearOfHost('#confirm-clear');
+      await page.keyboard.press('Escape');
+      await frame.locator('#clear-dialog').waitFor({state:'hidden',timeout:3000});
       if (await rows.first().locator('.cache-rate').textContent() !== '0.0%' ||
           await rows.first().locator('.cost-val').textContent() !== '$0.0110' ||
           await frame.locator('.scroll').evaluate(el => el.scrollWidth > el.clientWidth)) {

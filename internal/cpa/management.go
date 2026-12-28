@@ -47,6 +47,7 @@ func routes() registrationRoutes {
 			{Method: "GET", Path: api + "settings"},
 			{Method: "PUT", Path: api + "settings"},
 			{Method: "GET", Path: api + "requests"},
+			{Method: "DELETE", Path: api + "requests"},
 			{Method: "GET", Path: api + "detail"},
 		},
 		Resources: resources(),
@@ -112,6 +113,19 @@ func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.
 		res.StatusCode = watch(w, method, q)
 		if method == "DELETE" && res.StatusCode == http.StatusNoContent && w.Current() == nil {
 			hosts.Clear()
+		}
+		return res
+	}
+	if method == "DELETE" && path == api+"requests" {
+		id, ok := viewerID(q)
+		switch {
+		case !ok:
+			res.StatusCode = http.StatusBadRequest
+		case !w.Clear(id):
+			res.StatusCode = http.StatusGone
+		default:
+			hosts.Clear()
+			res.StatusCode = http.StatusNoContent
 		}
 		return res
 	}

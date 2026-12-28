@@ -1,5 +1,6 @@
 import {number, statuses} from './format.js';
 import {setClockNow} from './clock.svelte.js';
+import {showToast} from './toast.svelte.js';
 import {tick as nextTick} from 'svelte';
 
 export const pageLimit = 50;
@@ -27,6 +28,8 @@ export const app = $state({
   currentStatus: 'all',
   offset: 0,
   paused: false,
+  clearing: false,
+  clearError: '',
   warning: '',
   detailWarning: '',
   selected: '',
@@ -188,7 +191,55 @@ async function api(resource, params, options = {}) {
     headers: {...headers, Authorization: 'Bearer ' + app.key}
   });
   if (!res.ok) throw res.status;
-  if (resource !== 'watch') return res.json();
+  if (resource === 'watch') return;
+  if (rest.method !== 'DELETE') return res.json();
+  if (res.status !== 204) throw res.status;
+}
+
+function resetDirectory() {
+  app.accounts = {};
+  app.hosts = {};
+}
+
+export async function clearRecords() {
+  if (!app.snapshot || !viewer || app.clearing) return;
+  // 清空期间暂停轮询，避免旧列表响应覆盖清空结果。
+  invalidate();
+  const version = generation;
+  const current = new AbortController();
+  controller = current;
+  app.clearing = true;
+  app.clearError = '';
+  const timeout = setTimeout(() => current.abort(), 10000);
+  try {
+    await api('requests', {viewer}, {method: 'DELETE', signal: current.signal});
+    if (version !== generation) return;
+    app.offset = 0;
+    resetListScroll = true;
+    resetDirectory();
+    app.warning = '';
+    app.snapshot = {server_time_ms: app.snapshot.server_time_ms, active_count: 0, total: 0, dropped: 0, items: []};
+    document.getElementById('clear-dialog').close();
+    showToast('已清空全部记录');
+  } catch (error) {
+    if (version !== generation) return;
+    if (error === 401 || error === 403) {
+      viewer = '';
+      lock('认证失败或已失效，请重新输入管理密钥。');
+    } else if (error === 410) {
+      viewer = '';
+      resetDirectory();
+      app.clearError = '监听已过期，未清空记录。请重新查看列表后再试。';
+    } else {
+      app.clearError = '未能确认清空结果，请刷新列表后再试。';
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (version === generation) {
+      app.clearing = false;
+      schedule(!viewer);
+    }
+  }
 }
 
 function leave() {
@@ -403,13 +454,14 @@ function rememberKey() {
 
 function clearPage(message = '') {
   invalidate();
+  app.clearing = false;
+  app.clearError = '';
   resetPricing();
   leave();
   app.key = '';
   app.remembered = false;
   app.snapshot = null;
-  app.accounts = {};
-  app.hosts = {};
+  resetDirectory();
   resetSettings();
   closeInspector(false);
   app.warning = '';
@@ -500,6 +552,7 @@ function invalidate() {
 }
 
 function schedule(manual = false, delay = 0) {
+  if (app.clearing) return;
   invalidate();
   if (!app.key) return;
   const heartbeat = !!app.snapshot && (document.hidden || (app.paused && !manual));
@@ -565,8 +618,7 @@ async function poll(heartbeat) {
       return;
     }
     if (error === 410 && !joining && !readingDetail && app.snapshot) {
-      app.accounts = {};
-      app.hosts = {};
+      resetDirectory();
       viewer = '';
       timer = setTimeout(poll, 0, heartbeat);
       return;
@@ -620,6 +672,7 @@ export function handlePageShow(event) {
 
 export function handleKeydown(event) {
   if (!app.snapshot || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (document.getElementById('clear-dialog')?.open) return;
   if (event.key === 'Tab' && (app.settings.open || app.inspectorOpen)) {
     const dialog = document.getElementById(app.settings.open ? 'settings' : 'inspector');
     const controls = dialog.querySelectorAll('button:enabled, input:enabled, [tabindex="0"]');

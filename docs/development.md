@@ -11,7 +11,8 @@
 - [请求状态](../internal/monitor/store.go)：仅用开始回调建行，按生命周期 `RequestID` 合并账号选择和结束事件，最终状态以 `request.complete` 为准。用量事件的 `RequestID` 只用于去重，不能用来定位请求。
 - [用量关联](../internal/monitor/store.go)：优先匹配 `selection_id`。缺失时，仅在 `TraceID` 唯一指向一条请求、账号选择唯一且记录未截断时尝试关联，标记 `inferred: true`。发现冲突就撤销相应关联，不按模型或时间猜配。
 - [Fast 标记](../frontend/src/components/FastBadge.svelte)读取生命周期元数据 `service_tier`，缺失时由关联用量的 `ServiceTier` 补充。只保留白名单档位，`fast` 和 `priority` 统一为 `priority`。最后一次尝试有可关联的 `EffectiveServiceTier` 时，按该转发档位显示标记。`ResponseServiceTier` 仅供详情对照。无需读取正文，不按模型名、思考强度或生成速度推断。
-- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
+- [管理路由](../internal/cpa/management.go)与[页面](../internal/web/)：公开的 `Resources` 只提供静态资源，只有 `open` 设置 `Menu`。`watch`（POST 加入、PUT 续期、DELETE 离开）、`requests`（GET 列表、DELETE 清空）、`detail` 和 `POST prices` 都走管理鉴权，不设置 `Menu`。不带页面 ID 的列表与详情查询只返回[请求快照](../internal/monitor/query.go)，不会开启或延长监听。
+- [手动清空](../internal/monitor/watch.go)使用 `DELETE requests?viewer=页面ID`，缺少或无效的 ID 返回 400，未加入或已过期返回 410。成功返回 204，原子切换所有页面共享的记录库，重置待关联用量、索引和丢弃计数，并清空主机名缓存。保留各页面的到期时间，不中断在途请求。页面保留筛选和暂停状态，回到第一页。
 - [前端](../frontend/)：使用 Svelte 5 + Vite，源码在 `frontend/src`，构建产物输出到被忽略的 `internal/web/dist`，由 Go `//go:embed` 嵌入后经[静态资源表](../internal/web/assets.go)逐文件注册给宿主。`make frontend` 重新安装依赖并构建。`make check` 和两个架构的构建目标都会先构建前端，直接在干净工作区运行 `go test ./...` 前需先执行 `make frontend`。构建产物不入库，CI 从源码构建，发布时先同步版本再构建。
 - [账号展示](../internal/cpa/accounts.go)：保留 CPA 的 16 位十六进制 `auth_index`，其他值只用于内部关联。仅有有效 `viewer` 的列表查询指定 `accounts=1` 时调用 `host.auth.list`，只返回当前页和打开详情中选过的账号信息。页面在内存中缓存目录，通常每 30 秒更新，缺少新索引时提前查询。邮箱、备注不写回请求记录，目录不可用时仍可查看索引。
 - [访问 IP 与局域网主机名](../internal/cpa/ip.go)：`observe` 仅从入站请求头按 `X-Forwarded-For` → `Forwarded` → `X-Real-IP` → `CF-Connecting-IP` → `True-Client-IP` 顺序提取并校验规范化 IP，同时兼容读取宿主未来可能透传的 `Metadata` IP 字段；当前 CPA 插件 ABI 未向插件传递直连 TCP `RemoteAddr`，因此无转发头时为空。请求路径零 I/O。[主机名反查](../internal/cpa/hosts.go)仅在带有效 `viewer` 的列表查询时对当前页与已打开详情中的私网/链路本地/CGNAT IP 使用纯 Go `net.Resolver{PreferGo: true}` 查 `/etc/hosts` 与 DNS PTR（不发 mDNS），结果带 TTL 与并发上限缓存在内存中，最后页面离开或插件静默时清空。
@@ -62,7 +63,7 @@ git diff --cached --check
 每个脚本分别用全新的 Playwright CLI 会话，在 `127.0.0.1` 上打开隔离实例的 `/v0/resource/plugins/live-monitor/open` 后运行。脚本会拦截管理请求并返回合成数据，不要使用已登录的浏览器会话。
 
 ```sh
-playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互、手动更新价格
+playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互、清空记录、手动更新价格
 playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板嵌入、重新进入、跨页锁定
 ```
 

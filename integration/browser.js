@@ -40,7 +40,7 @@ async page => {
       usage:!i && j ? usage : null, reported_ms:Date.now()-200})),
     metrics:i ? {input:0, auth_type:'api_key', effective_service_tier:'default'} : usage
   }));
-  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0;
+  let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0, clears = 0;
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
@@ -83,6 +83,14 @@ async page => {
       return route.fulfill({status:204});
     }
     if (!viewers.has(viewer)) return route.fulfill({status:410});
+    if (url.pathname.endsWith('/requests') && route.request().method() === 'DELETE') {
+      clears++;
+      if (url.searchParams.size !== 1 || route.request().postData()) return route.fulfill({status:400});
+      if (mode === 'clear-error') return route.fulfill({status:500});
+      await wait(300);
+      rows.length = 0;
+      return route.fulfill({status:204});
+    }
     const status = url.searchParams.get('status');
     if (mode === 'slow' && status === 'succeeded') await wait(600);
     const items = rows.filter(r => (status === 'all' || r.status === status) && !url.searchParams.get('q'));
@@ -274,10 +282,62 @@ async page => {
     await el('#settings-save').click();
     await el('#settings').waitFor({state:'hidden',timeout:3000});
     check(saves === 1 && await focused('#open-settings'), '保存后未恢复设置入口焦点');
+    const clear = el('#clear-records'), confirm = el('#confirm-clear');
+    const activeViewer = Array.from(viewers).at(-1);
+    await clear.click();
+    check(await focused('#clear-dialog button:first-child'), '确认清空时应默认聚焦取消');
+    await page.keyboard.press('p');
+    await page.keyboard.press('Escape');
+    await el('#clear-dialog').waitFor({state:'hidden',timeout:3000});
+    check(!clears && await focused('#clear-records') && await el('#toggle').getAttribute('aria-pressed') === 'true',
+      '取消清空后焦点或暂停状态异常');
+    mode = 'clear-error';
+    await clear.click();
+    await confirm.click();
+    await el('#clear-dialog [role="alert"]').waitFor({timeout:3000});
+    check(clears === 1 && await el('tbody tr').count() === 2, '清空失败不应丢失列表');
+    await el('#clear-dialog').getByText('返回列表').click();
+    mode = '';
+    const newRow = {...rows[0], id:'after-clear'};
+    await el('.status-tab[data-status="succeeded"]').click();
+    await el('#count').filter({hasText:'共 1 条记录'}).waitFor({timeout:3000});
+    await clear.click();
+    await confirm.click();
+    check(await confirm.isDisabled(), '清空期间应防止重复提交');
+    await el('#toast').filter({hasText:'已清空全部记录'}).waitFor({timeout:3000});
+    check(clears === 2 && !rows.length && await el('#empty').isVisible() && await el('#count').textContent() === '共 0 条记录' &&
+      await el('.status-tab[data-status="succeeded"]').getAttribute('aria-pressed') === 'true' &&
+      await el('#toggle').getAttribute('aria-pressed') === 'true' && viewers.has(activeViewer), '清空后列表、筛选、暂停或监听状态异常');
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes('/requests?') && r.request().method() === 'GET', {timeout:3000}),
+      el('#reset-filters').click()
+    ]);
+    check(await clear.isDisabled(), '空列表不应允许清空');
+    rows.push(newRow);
+    await el('#reload').click();
+    await el('tbody tr').first().waitFor({timeout:3000});
+    check(await clear.isEnabled() && await el('tbody tr').count() === 1, '清空后未显示新请求');
+    await clear.click();
+    viewers.delete(activeViewer);
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes('/requests?') && r.request().method() === 'GET' && r.ok(), {timeout:3000}),
+      confirm.click()
+    ]);
+    await el('#clear-dialog [role="alert"]').filter({hasText:'监听已过期'}).waitFor({timeout:3000});
+    check(clears === 2 && rows.length === 1 && await confirm.isHidden(), '监听过期后不应重放清空操作');
+    await el('#clear-dialog').getByText('返回列表').click();
     mode = 'forbidden';
     await el('#update-prices').click();
     await el('#key').waitFor({timeout:3000});
     check(updates === 3 && !await el('#log').isVisible(), '价表请求鉴权失效后未锁定');
+    mode = '';
+    await remember();
+    await el('#toggle').click();
+    await clear.click();
+    mode = 'denied';
+    await confirm.click();
+    await el('#key').waitFor({timeout:3000});
+    check(await el('#clear-dialog').isHidden() && !await el('tbody tr').count(), '清空请求鉴权失效后未锁定');
     check(!leaked, '自动连接 URL 含凭据');
     return '通过';
   } finally {

@@ -584,7 +584,7 @@ footer {
   gap: var(--space-2xs);
 }
 
-footer button {
+.pager button {
   width: var(--control-height-sm);
   height: var(--control-height-sm);
   padding: 0;
@@ -595,9 +595,50 @@ footer button {
   box-shadow: var(--shadow-key);
 }
 
-footer button svg {
+.pager button svg {
   width: 14px;
   height: 14px;
+}
+
+#clear-records {
+  height: var(--control-height-sm);
+}
+
+#clear-dialog {
+  width: min(380px, calc(100% - var(--space-lg)));
+  padding: var(--space-lg);
+  background: var(--color-paper);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-drawer);
+}
+
+#clear-dialog::backdrop {
+  background: var(--color-scrim);
+}
+
+#clear-dialog p {
+  margin-top: var(--space-sm);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+#clear-dialog .actions {
+  justify-content: flex-end;
+  margin-top: var(--space-lg);
+}
+
+#clear-dialog [role="alert"], #confirm-clear, #clear-records:hover:enabled {
+  color: var(--color-error);
+}
+
+#confirm-clear, #clear-records:hover:enabled {
+  background: var(--color-error-wash);
+  border-color: var(--color-error-rule);
+}
+
+#confirm-clear:hover:enabled {
+  background: var(--color-error-wash-hover);
 }
 
 #page {

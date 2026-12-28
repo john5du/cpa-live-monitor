@@ -59,6 +59,20 @@ func (w *Watchers) Watch(id [16]byte, join bool) *Store {
 	return s
 }
 
+// Clear 只允许仍在监听的页面清空共享记录。保留各页面的到期时间，
+// 已取得旧 Store 的回调即使晚到，也不会写入新列表。
+func (w *Watchers) Clear(id [16]byte) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.now()
+	w.expire(now)
+	if _, ok := w.viewers[id]; !ok {
+		return false
+	}
+	w.active.Store(&window{store: New(w.now), until: w.active.Load().until})
+	return true
+}
+
 func (w *Watchers) Leave(id [16]byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -7,6 +7,7 @@
     resetFilters,
     onQueryInput,
     clearQuery,
+    clearRecords,
     toggleActiveFilter,
     openDetail,
     closeInspector,
@@ -40,6 +41,7 @@
   ];
 
   let queryEl = $state(null);
+  let clearDialog = $state(null);
 
   let snapshot = $derived(app.snapshot);
   let items = $derived(snapshot?.items ?? []);
@@ -75,6 +77,11 @@
   function onClearQuery() {
     clearQuery();
     queryEl?.focus();
+  }
+
+  function confirmClear() {
+    app.clearError = '';
+    clearDialog.showModal();
   }
 
   function onStatusMore(event) {
@@ -238,7 +245,12 @@
           </div>
         </div>
         <footer>
-          <span id="count">{countText}</span>
+          <div class="actions">
+            <span id="count">{countText}</span>
+            <button id="clear-records" class="btn-ghost" type="button" aria-haspopup="dialog" aria-label="清空记录" title="清空所有页面的请求记录" disabled={!filtered && !snapshot?.total && !snapshot?.dropped} onclick={confirmClear}>
+              <svg aria-hidden="true"><use href="#trash" /></svg><span>清空记录</span>
+            </button>
+          </div>
           <div class="actions pager">
             <button id="prev" type="button" aria-label="上一页" disabled={!snapshot || app.offset === 0} onclick={() => changeOffset(-pageLimit)}><svg aria-hidden="true"><use href="#next" /></svg></button>
             <span id="page" class="mono">{pageText}</span>
@@ -294,6 +306,20 @@
 </div>
 
 <Settings />
+
+{#if snapshot}
+  <dialog id="clear-dialog" bind:this={clearDialog} aria-labelledby="clear-title" aria-describedby="clear-description" oncancel={event => { if (app.clearing) event.preventDefault(); }}>
+    <h2 id="clear-title">清空全部记录？</h2>
+    <p id="clear-description">将清空所有页面的记录，包括筛选隐藏的记录和进行中的记录。清空后无法恢复。正在执行的请求不受影响，新请求仍会记录。</p>
+    {#if app.clearError}<p role="alert">{app.clearError}</p>{/if}
+    <div class="actions">
+      <button class="btn-secondary" type="button" disabled={app.clearing} onclick={() => clearDialog.close()}>{app.clearError ? '返回列表' : '取消'}</button>
+      {#if !app.clearError}
+        <button id="confirm-clear" type="button" disabled={app.clearing} onclick={clearRecords}>{app.clearing ? '清空中…' : '确认清空'}</button>
+      {/if}
+    </div>
+  </dialog>
+{/if}
 
 {#if snapshot && toastState.message}
   <div id="toast" class="toast" role="status" aria-live="polite">{toastState.message}</div>

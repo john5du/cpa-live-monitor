@@ -6,6 +6,7 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Event
 from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent / "internal" / "web" / "dist"
@@ -27,6 +28,7 @@ for _file in sorted((ROOT / "assets").glob("*")):
 MODEL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$")
 CLOUD_MODELS = ["deepseek-chat", "deepseek-reasoner", "gpt-5.4", "gpt-5.3-codex", "claude-sonnet-4-6"]
 ALIASES = {"deepseek-v4.1-flash": "deepseek-chat"}
+CLEARED = Event()
 ACCOUNTS = {
     "demo-acct-0001": {"provider": "workbuddy", "auth_type": "oauth", "email": "preview@example.invalid", "note": "演示账号", "priority": 0, "status": "active"},
     "demo-acct-0002": {"provider": "codex", "auth_type": "oauth", "email": "codex@example.invalid", "label": "预览账号", "priority": 0, "status": "active"},
@@ -49,6 +51,8 @@ def deepseek_metrics(now):
 
 
 def build_rows():
+    if CLEARED.is_set():
+        return []
     now = int(time.time() * 1000)
     deepseek = deepseek_metrics(now)
     return [
@@ -93,12 +97,13 @@ def page(query):
     offset = max(0, int(query.get("offset", ["0"])[0] or 0))
     limit = max(1, min(100, int(query.get("limit", ["50"])[0] or 50)))
     rows = build_rows()
+    active = sum(r["status"] == "active" for r in rows)
     rows = [r for r in rows if status in ("", "all") or r["status"] == status]
     if term:
         rows = [r for r in rows if term in " ".join(str(r.get(k, "")) for k in ("requested_model", "model", "provider", "account", "client_ip")).lower()]
-    data = {"server_time_ms": int(time.time() * 1000), "active_count": 1, "total": len(rows), "items": rows[offset:offset + limit]}
+    data = {"server_time_ms": int(time.time() * 1000), "active_count": active, "total": len(rows), "items": rows[offset:offset + limit]}
     if query.get("accounts", [""])[0] == "1":
-        data["accounts"] = ACCOUNTS
+        data["accounts"] = {} if CLEARED.is_set() else ACCOUNTS
     return data
 
 
@@ -209,6 +214,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if resource == "requests" and method == "GET":
             self.send_json(200, page(query))
+            return
+        if resource == "requests" and method == "DELETE":
+            if not re.fullmatch(r"[0-9a-f]{32}", query.get("viewer", [""])[0]):
+                self.send_error(400)
+                return
+            CLEARED.set()
+            self.send_response(204)
+            self.end_headers()
             return
         if resource == "detail" and method == "GET":
             item = detail(query)

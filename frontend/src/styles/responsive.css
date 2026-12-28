@@ -230,6 +230,9 @@
 }
 
 @media (max-width: 365px) {
+  #clear-records span {
+    display: none;
+  }
   main > header {
     padding-inline: var(--space-xs);
   }
