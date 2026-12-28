@@ -18,6 +18,7 @@ type priceConfig struct {
 }
 
 func TestUsagePricing(t *testing.T) {
+	t.Chdir(t.TempDir())
 	now := time.Unix(1700000000, 0)
 	w := watching(t, func() time.Time { return now })
 	updates := 0
@@ -123,9 +124,7 @@ func TestPrefixedPriceLookup(t *testing.T) {
 	}
 	cloud := monitor.Catalog{"cloud": {{Input: 5}}}
 	var p pricing
-	p.custom.Store(&custom)
-	p.aliases.Store(&aliases)
-	p.cloud.Store(&cloud)
+	p.state.Store(&priceState{custom: custom, aliases: aliases, cloud: cloud})
 	for _, tc := range []struct {
 		model, pricedAs string
 		price           *monitor.Price
@@ -167,6 +166,7 @@ func TestTokenFormat(t *testing.T) {
 }
 
 func TestConcurrentPriceUpdate(t *testing.T) {
+	t.Chdir(t.TempDir())
 	started, release := make(chan struct{}), make(chan struct{})
 	p := &pricing{fetch: func() (monitor.Catalog, error) {
 		close(started)
@@ -174,7 +174,7 @@ func TestConcurrentPriceUpdate(t *testing.T) {
 		return monitor.Catalog{"gpt-demo": {{Input: 2}}}, nil
 	}}
 	old := monitor.Catalog{"gpt-demo": {{Input: 1}}}
-	p.cloud.Store(&old)
+	p.state.Store(&priceState{file: defaultSettingsFile, cloud: old})
 	result := make(chan int, 1)
 	go func() {
 		_, status := p.refresh()
@@ -184,14 +184,34 @@ func TestConcurrentPriceUpdate(t *testing.T) {
 	if _, status := p.refresh(); status != 409 {
 		t.Error("并发更新应直接返回冲突")
 	}
+	if err := p.saveAliases(aliasTable{"demo": "gpt-demo"}); err != nil {
+		t.Error(err)
+	}
 	_, before, _ := p.lookup("gpt-demo")
 	close(release)
 	if <-result != 200 {
 		t.Fatal("手动更新失败")
 	}
-	_, after, _ := p.lookup("gpt-demo")
+	_, after, _ := p.lookup("demo")
 	if len(before) != 1 || before[0].Input != 1 || len(after) != 1 || after[0].Input != 2 {
 		t.Fatal("更新期间应继续读取旧价，成功后切换到新价")
+	}
+}
+
+func TestReconfigureDuringPriceUpdate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var p pricing
+	if err := p.configure(nil, "one.json"); err != nil {
+		t.Fatal(err)
+	}
+	p.fetch = func() (monitor.Catalog, error) {
+		if err := p.configure(nil, "two.json"); err != nil {
+			t.Fatal(err)
+		}
+		return monitor.Catalog{"gpt-demo": {{Input: 2}}}, nil
+	}
+	if _, status := p.refresh(); status != 409 || p.snapshot().cloud != nil || loadPrices("two.json") != nil {
+		t.Fatal("设置路径切换后不得写入旧下载结果")
 	}
 }
 

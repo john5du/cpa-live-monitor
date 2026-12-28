@@ -10,10 +10,12 @@ import (
 	"strings"
 
 	"github.com/john5du/cpa-live-monitor/internal/monitor"
+	"github.com/john5du/cpa-live-monitor/internal/pricefeed"
 )
 
 const (
-	defaultSettingsFile = "live-monitor-settings.json"
+	defaultSettingsFile = "plugins/live-monitor/settings.json"
+	legacySettingsFile  = "live-monitor-settings.json"
 	maxSettingsBytes    = 64 << 10
 	maxAliases          = 256
 	settingsVersion     = 1
@@ -59,11 +61,39 @@ func normalizeAliases(in map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
+// 旧版默认文件位于工作目录。仅在新位置没有文件时导入，避免恢复已清空的别名。
+func loadSettings(path string) (priceState, error) {
+	s := priceState{file: path}
+	if path == "" {
+		s.file = defaultSettingsFile
+		path = defaultSettingsFile
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			path = legacySettingsFile
+		}
+	}
+	aliases, err := loadAliases(path)
+	if err != nil {
+		return priceState{}, err
+	}
+	s.aliases = aliases
+	if path != s.file && len(aliases) > 0 {
+		// 迁移失败时仍可使用原别名，管理页面提示检查权限并重新保存。
+		s.migrationPending = writeAliases(s.file, aliases) != nil
+	}
+	s.cloud = loadPrices(s.file)
+	return s, nil
+}
+
 func loadAliases(path string) (aliasTable, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return aliasTable{}, nil
 	}
+	if err != nil {
+		return nil, errInvalidSettings
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxSettingsBytes+1))
 	if err != nil || len(data) > maxSettingsBytes {
 		return nil, errInvalidSettings
 	}
@@ -94,7 +124,33 @@ func writeAliases(path string, aliases map[string]string) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	return writePrivateFile(path, append(data, '\n'))
+}
+
+func priceCachePath(settings string) string {
+	return strings.TrimSuffix(settings, ".json") + ".prices.json"
+}
+
+func loadPrices(settings string) monitor.Catalog {
+	f, err := os.Open(priceCachePath(settings))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	// 缓存缺失或损坏时仍可使用别名、自定义价和内置价。
+	catalog, _ := pricefeed.DecodeCache(f)
+	return catalog
+}
+
+func writePrices(settings string, catalog monitor.Catalog) error {
+	data, err := pricefeed.EncodeCache(catalog)
+	if err != nil {
+		return err
+	}
+	return writePrivateFile(priceCachePath(settings), data)
+}
+
+func writePrivateFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

@@ -94,14 +94,17 @@ type pageResponse struct {
 }
 
 type settingsResponse struct {
-	PriceAliases map[string]string `json:"price_aliases"`
-	CloudModels  []string          `json:"cloud_models,omitempty"`
+	PriceAliases     map[string]string `json:"price_aliases"`
+	CloudModels      []string          `json:"cloud_models,omitempty"`
+	MigrationPending bool              `json:"migration_pending,omitempty"`
 }
 
 func settingsPayload(prices *pricing) []byte {
+	state := prices.snapshot()
 	body, _ := json.Marshal(settingsResponse{
-		PriceAliases: prices.aliasSnapshot(),
-		CloudModels:  prices.cloudModels(),
+		PriceAliases:     state.aliases,
+		CloudModels:      state.cloudModels(),
+		MigrationPending: state.migrationPending,
 	})
 	return body
 }

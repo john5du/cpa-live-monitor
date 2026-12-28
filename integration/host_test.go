@@ -24,6 +24,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/john5du/cpa-live-monitor/internal/monitor"
+	"github.com/john5du/cpa-live-monitor/internal/pricefeed"
 )
 
 const (
@@ -96,6 +97,10 @@ func (l lab) watch(t *testing.T, method, viewer, key string, expected int) {
 }
 
 func start(t *testing.T, upstream string) lab {
+	return startWithPlugins(t, upstream, "")
+}
+
+func startWithPlugins(t *testing.T, upstream, volume string) lab {
 	dir := t.TempDir()
 	host := os.Getenv("CPA_BIN")
 	plugin := os.Getenv("CPA_PLUGIN")
@@ -112,7 +117,11 @@ func start(t *testing.T, upstream string) lab {
 			t.Fatal(err)
 		}
 	}
-	must(os.Mkdir(filepath.Join(dir, "plugins"), 0700))
+	if volume == "" {
+		must(os.Mkdir(filepath.Join(dir, "plugins"), 0700))
+	} else {
+		must(os.Symlink(volume, filepath.Join(dir, "plugins")))
+	}
 	must(os.Mkdir(filepath.Join(dir, "auth"), 0700))
 	// 文件账号也只请求本地模拟上游，用于验证真实宿主的账号目录投影。
 	auth := fmt.Sprintf(`{"type":"kimi","email":"demo+test@example.invalid","access_token":"synthetic-only","base_url":%q,"note":"测试账号","priority":3}`, upstream)
@@ -177,6 +186,54 @@ plugins:
 		return code == 200 && bytes.Contains(b, []byte("CPA Live Monitor"))
 	})
 	return l
+}
+
+func TestCPAPricePersistence(t *testing.T) {
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeReply(w, strings.Replace(reply, "test-upstream", "demo-alias", 1), false)
+	}))
+	defer mock.Close()
+	volume := t.TempDir()
+	// 子测试退出时关闭第一台临时宿主。第二台只有 plugins 卷和它共用。
+	if !t.Run("save", func(t *testing.T) {
+		l := startWithPlugins(t, mock.URL, volume)
+		code, _ := l.send(context.Background(), "PUT", management+"settings", l.admin,
+			`{"price_aliases":{"demo-alias":"gpt-demo"}}`)
+		if code != 200 {
+			t.Fatal("保存计费别名失败", code)
+		}
+	}) {
+		return
+	}
+	// 隔离宿主不访问 Models.dev，使用与手动更新相同格式的合成价表。
+	read := 0.5
+	cache, err := pricefeed.EncodeCache(monitor.Catalog{"gpt-demo": {{Input: 2, Read: &read, Output: 5}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(volume, "live-monitor", "settings.prices.json"), cache, 0600); err != nil {
+		t.Fatal(err)
+	}
+	l := startWithPlugins(t, mock.URL, volume)
+	if code, _ := l.send(context.Background(), "POST", management+"prices", l.admin, ""); code != 502 {
+		t.Fatal("离线更新未返回失败", code)
+	}
+	l.watch(t, "POST", viewerA, l.admin, 204)
+	if code, _ := l.send(context.Background(), "POST", chat, l.client, payload); code != 200 {
+		t.Fatal("合成请求失败", code)
+	}
+	eventually(t, func() bool {
+		var p monitor.Page
+		code, b := l.get(management+"requests", l.admin)
+		if code != 200 || json.Unmarshal(b, &p) != nil || len(p.Items) != 1 || p.Items[0].Metrics == nil {
+			return false
+		}
+		cost := p.Items[0].Cost
+		if cost == nil || !cost.Cloud || cost.PricedAs != "gpt-demo" || math.Abs(cost.Total-0.000041) > 1e-12 {
+			t.Fatalf("重启后未按保存的别名和价表估算成本：%+v", cost)
+		}
+		return true
+	})
 }
 
 func writeReply(w http.ResponseWriter, body string, stream bool) {

@@ -59,11 +59,12 @@ async page => {
     if (url.pathname.endsWith('/settings')) {
       if (mode === 'settings-error') return route.fulfill({status:500});
       if (route.request().method() === 'PUT') saves++;
-      return route.fulfill({json:{price_aliases:{'demo-source':'demo-target'}}});
+      return route.fulfill({json:{price_aliases:{'demo-source':'demo-target'}, migration_pending:mode === 'migration-error'}});
     }
     if (prices) {
       if (route.request().method() !== 'POST' || url.search || route.request().postData()) return route.fulfill({status:400});
       if (mode === 'offline') return route.fulfill({status:502});
+      if (mode === 'write-error') return route.fulfill({status:500});
       await wait(350);
       return route.fulfill({json:{models:42}});
     }
@@ -152,7 +153,10 @@ async page => {
     mode = 'offline';
     await el('#update-prices').click();
     await el('#price-status').filter({hasText:'仍使用原价表'}).waitFor({timeout:3000});
-    check(updates === 2 && requests === initial+1 && await el('#update-prices').isEnabled() &&
+    mode = 'write-error';
+    await el('#update-prices').click();
+    await el('#price-status').filter({hasText:'价表保存失败，仍使用原价表'}).waitFor({timeout:3000});
+    check(updates === 3 && requests === initial+1 && await el('#update-prices').isEnabled() &&
       await el('#toggle').getAttribute('aria-pressed') === 'true', '手动更新不应影响暂停或轮询');
     mode = '';
     await el('#toggle').click(); await wait(300);
@@ -269,8 +273,11 @@ async page => {
     await el('#open-settings').click();
     await el('.settings-error').waitFor({timeout:3000});
     check(await el('#alias-add').isHidden() && await el('#settings-save').isDisabled(), '读取失败时不应允许编辑别名');
-    mode = '';
+    mode = 'migration-error';
     await el('#settings').getByRole('button', {name:'重新读取'}).click();
+    await el('#alias-hint').filter({hasText:'旧版别名尚未迁移'}).waitFor({timeout:3000});
+    check(await el('#source-0').inputValue() === 'demo-source', '迁移失败时仍应显示旧版别名');
+    mode = '';
     await el('#alias-add').click();
     const source = el('.alias-row').last().locator('input').first();
     const target = el('.alias-row').last().locator('input').last();
@@ -329,7 +336,7 @@ async page => {
     mode = 'forbidden';
     await el('#update-prices').click();
     await el('#key').waitFor({timeout:3000});
-    check(updates === 3 && !await el('#log').isVisible(), '价表请求鉴权失效后未锁定');
+    check(updates === 4 && !await el('#log').isVisible(), '价表请求鉴权失效后未锁定');
     mode = '';
     await remember();
     await el('#toggle').click();

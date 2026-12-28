@@ -31,7 +31,7 @@ func handler(w *monitor.Watchers, fetch func() (monitor.Catalog, error)) wire.Ha
 }
 
 func handlerWithLookup(w *monitor.Watchers, fetch func() (monitor.Catalog, error), lookup func(context.Context, string) ([]string, error)) wire.Handler {
-	prices := &pricing{fetch: fetch, file: defaultSettingsFile}
+	prices := &pricing{fetch: fetch}
 	hosts := newHostResolver(time.Now, lookup)
 	return func(c *wire.Call) (*wire.Result, error) {
 		var out any

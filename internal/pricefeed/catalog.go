@@ -45,9 +45,11 @@ func fetch(transport http.RoundTripper) (monitor.Catalog, error) {
 }
 
 type rates struct {
-	Input, Output, Reasoning *float64
-	Read                     *float64 `json:"cache_read"`
-	Write                    *float64 `json:"cache_write"`
+	Input     *float64 `json:"input"`
+	Output    *float64 `json:"output"`
+	Reasoning *float64 `json:"reasoning,omitempty"`
+	Read      *float64 `json:"cache_read,omitempty"`
+	Write     *float64 `json:"cache_write,omitempty"`
 }
 
 type offer struct {

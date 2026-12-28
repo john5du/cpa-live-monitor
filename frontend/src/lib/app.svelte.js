@@ -270,14 +270,16 @@ export async function updatePrices() {
     const {models} = await api('prices', {}, {method: 'POST', signal: current.signal});
     if (priceController !== current) return;
     if (!Number.isSafeInteger(models) || models <= 0) throw new Error('无效价表');
-    priceMessage(`已从 Models.dev 更新 ${number(models)} 个模型的价格，仅用于后续用量。`, true);
+    priceMessage(`已更新并保存 ${number(models)} 个模型的价格，仅用于后续用量。`, true);
   } catch (error) {
     if (priceController !== current) return;
     if (error === 401 || error === 403) {
       viewer = '';
       lock('认证失败或已失效，请重新输入管理密钥。');
     } else if (error === 409) {
-      priceMessage('其他页面正在更新价格，请稍后再试。');
+      priceMessage('价格正在更新或设置已更改，请稍后重试。');
+    } else if (error === 500) {
+      priceMessage('价表保存失败，仍使用原价表。请检查 CPA 设置目录的写入权限和可用空间。');
     } else {
       priceMessage(error === 502 ? '更新失败，仍使用原价表。请检查 CPA 能否访问 Models.dev。' : '未能确认更新结果，请稍后重试。');
     }
@@ -331,6 +333,9 @@ export async function openSettings() {
     app.settings.hint = models.length
       ? '计价模型可从 Models.dev 列表选择，也可以手动输入。'
       : '可手动输入计价模型，或先在工具栏点击「更新价格」获取列表。';
+    if (data?.migration_pending) {
+      app.settings.hint = '旧版别名尚未迁移。请检查设置目录的写入权限并重新保存。';
+    }
     const aliases = data?.price_aliases && typeof data.price_aliases === 'object' ? data.price_aliases : {};
     const entries = Object.entries(aliases);
     app.settings.rows = entries.length

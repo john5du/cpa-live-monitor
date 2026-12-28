@@ -42,7 +42,7 @@ plugins:
 
 ### 手动更新价格（可选）
 
-默认使用内置价表，不自动联网更新。点击实时请求页的「更新价格」时，**CPA 所在主机或容器**需能通过 HTTPS 访问 `models.dev`。下载的是公开目录，不上传请求数据。更新失败时继续使用原价表，离线也能查看日志。下载结果仅存于当前插件实例的内存，重启或重载后需重新更新。
+默认使用内置价表，不自动联网更新。点击实时请求页的「更新价格」时，**CPA 所在主机或容器**需能通过 HTTPS 访问 `models.dev`。插件只下载公开目录，不上传请求数据。下载的文本单价和上下文分档保存成功后生效，重启或重载后可离线使用。下载或保存失败时继续使用原价表。
 
 ### 计费别名与设置文件（可选）
 
@@ -50,13 +50,20 @@ plugins:
 
 点击实时请求页工具栏的设置按钮，可以为没有可用单价的模型指定计费别名，例如让 `deepseek-v4.1-flash` 按已下载的 `deepseek-chat` 云端价格估算。同一名称优先使用自定义单价，其次使用别名指向模型的单价。支持多级别名，但不能循环或自引用。别名只用于之后收到的用量，不重算已有记录。
 
-设置保存在 CPA 进程工作目录下的 `live-monitor-settings.json`（权限 `0600`），重启或重载后自动读取。需要固定位置时，可在 `plugins.configs.live-monitor` 下添加 `settings_file`，与 `enabled` 同级，相对路径基于 CPA 进程工作目录：
+默认在 CPA 进程工作目录下的 `plugins/live-monitor/` 保存两个文件，权限均为 `0600`。升级时请保留整个目录。
+
+- `settings.json` 保存计费别名。文件无效时插件注册或重新配置会失败，请从备份恢复或修正内容。
+- `settings.prices.json` 保存最近一次成功更新的价表。启动时缓存缺失或损坏不影响别名、自定义单价和内置价，可重新点击「更新价格」。
+
+**首次从旧版升级**时，如果没有指定 `settings_file` 且新文件不存在，插件会导入工作目录下的 `live-monitor-settings.json`，保留原文件。若要同时重建容器，请先把旧文件备份到宿主机，确认新位置没有设置后再复制到挂载目录的 `live-monitor/settings.json`。旧版下载的价格只在内存里，升级后需手动更新一次。
+
+默认路径固定为相对工作目录的 `./plugins/live-monitor/`，不会随 `plugins.dir` 改变。使用其他挂载目录时，可在 `plugins.configs.live-monitor` 下添加与 `enabled` 同级的 `settings_file`。例如下面的配置将别名和价表分别保存到 `./data/live-monitor-settings.json` 和 `./data/live-monitor-settings.prices.json`。
 
 ```yaml
 settings_file: ./data/live-monitor-settings.json
 ```
 
-设置文件无效会导致插件注册或重新配置失败；恢复为空对象或修正后可重新加载。下载的云端价表仍只保存在内存中，重启后需重新点击「更新价格」，否则指向云端模型的别名暂时无法估算成本。
+已配置 `settings_file` 时继续使用原路径。更换位置前请一起迁移两个文件。回退到旧版时，如需使用最新别名，可把 `settings_file` 指向保留的 `settings.json`。
 
 ### 自定义单价（可选）
 
@@ -80,7 +87,9 @@ volumes:
   - ./plugins:/CLIProxyAPI/plugins
 ```
 
-把文件放在宿主机挂载源 `./plugins/` 中。新增挂载后需按原有 Compose 流程重建该服务容器，仅重启不会应用新的卷配置。其他镜像应按容器内实际路径调整；未验证 Alpine / musl。
+把动态库放在宿主机挂载源 `./plugins/` 中。使用默认设置路径时，确保 CPA 能写入挂载目录下的 `live-monitor/`。如果插件目录只读，请用 `settings_file` 指向另一个可写的持久化目录。请挂载整个设置目录，保存时需要在同一目录创建临时文件并替换原文件。
+
+新增挂载后需按原有 Compose 流程重建该服务容器，仅重启不会应用新的卷配置。其他镜像应按容器内实际路径调整。未验证 Alpine / musl。
 
 ## 3. 验证与回退
 

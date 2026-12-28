@@ -17,27 +17,41 @@ type priceTable map[string]*monitor.Price
 
 type aliasTable map[string]string
 
-// 内置/云端/自定义价表与别名独立发布。用量回调从不等待更新或磁盘 I/O。
+// 切换设置路径时同时发布对应的别名和价表，用量回调只读同一份快照。
+type priceState struct {
+	file             string
+	custom           priceTable
+	aliases          aliasTable
+	cloud            monitor.Catalog
+	migrationPending bool
+}
+
 type pricing struct {
-	custom   atomic.Pointer[priceTable]
-	cloud    atomic.Pointer[monitor.Catalog]
-	aliases  atomic.Pointer[aliasTable]
+	state    atomic.Pointer[priceState]
 	update   sync.Mutex
 	settings sync.Mutex
-	file     string
 	fetch    func() (monitor.Catalog, error)
+}
+
+func (p *pricing) snapshot() priceState {
+	if current := p.state.Load(); current != nil {
+		return *current
+	}
+	return priceState{file: defaultSettingsFile, aliases: aliasTable{}}
 }
 
 func (p *pricing) configure(table priceTable, file string) error {
 	p.settings.Lock()
 	defer p.settings.Unlock()
-	aliases, err := loadAliases(file)
+	next, err := loadSettings(file)
 	if err != nil {
 		return err
 	}
-	p.custom.Store(&table)
-	p.file = file
-	p.aliases.Store(&aliases)
+	next.custom = table
+	if old := p.state.Load(); next.cloud == nil && old != nil && old.file == next.file {
+		next.cloud = old.cloud
+	}
+	p.state.Store(&next)
 	return nil
 }
 
@@ -48,31 +62,19 @@ func (p *pricing) saveAliases(in map[string]string) error {
 	}
 	p.settings.Lock()
 	defer p.settings.Unlock()
-	if err := writeAliases(p.file, aliases); err != nil {
+	next := p.snapshot()
+	if err := writeAliases(next.file, aliases); err != nil {
 		return err
 	}
-	table := aliasTable(aliases)
-	p.aliases.Store(&table)
+	next.aliases = aliases
+	next.migrationPending = false
+	p.state.Store(&next)
 	return nil
 }
 
-func (p *pricing) aliasSnapshot() map[string]string {
-	out := make(map[string]string)
-	if aliases := p.aliases.Load(); aliases != nil {
-		for source, target := range *aliases {
-			out[source] = target
-		}
-	}
-	return out
-}
-
-func (p *pricing) cloudModels() []string {
-	cloud := p.cloud.Load()
-	if cloud == nil {
-		return nil
-	}
-	models := make([]string, 0, len(*cloud))
-	for model := range *cloud {
+func (s priceState) cloudModels() []string {
+	models := make([]string, 0, len(s.cloud))
+	for model := range s.cloud {
 		models = append(models, model)
 	}
 	slices.Sort(models)
@@ -84,11 +86,23 @@ func (p *pricing) refresh() (int, int) {
 		return 0, http.StatusConflict
 	}
 	defer p.update.Unlock()
+	file := p.snapshot().file
 	table, err := p.fetch()
 	if err != nil || len(table) == 0 {
 		return 0, http.StatusBadGateway
 	}
-	p.cloud.Store(&table)
+	// 下载期间允许保存别名。若设置路径已切换，不能把旧请求写到新目录。
+	p.settings.Lock()
+	defer p.settings.Unlock()
+	next := p.snapshot()
+	if next.file != file {
+		return 0, http.StatusConflict
+	}
+	if err := writePrices(file, table); err != nil {
+		return 0, http.StatusInternalServerError
+	}
+	next.cloud = table
+	p.state.Store(&next)
 	return len(table), http.StatusOK
 }
 
@@ -114,24 +128,17 @@ func billingModel(model string, custom priceTable, aliases aliasTable) string {
 }
 
 func (p *pricing) lookup(model string) (*monitor.Price, []monitor.PriceTier, string) {
-	var custom priceTable
-	if table := p.custom.Load(); table != nil {
-		custom = *table
-	}
-	var aliases aliasTable
-	if table := p.aliases.Load(); table != nil {
-		aliases = *table
-	}
-	target := billingModel(model, custom, aliases)
+	s := p.snapshot()
+	target := billingModel(model, s.custom, s.aliases)
 	pricedAs := ""
 	if target != model {
 		pricedAs = target
 	}
-	if price := custom[target]; price != nil {
+	if price := s.custom[target]; price != nil {
 		return price, nil, pricedAs
 	}
-	if cloud := p.cloud.Load(); cloud != nil && monitor.ValidModelName(target) {
-		return nil, cloud.Lookup(target), pricedAs
+	if s.cloud != nil && monitor.ValidModelName(target) {
+		return nil, s.cloud.Lookup(target), pricedAs
 	}
 	return nil, nil, pricedAs
 }
@@ -153,9 +160,6 @@ func readConfig(c *wire.Call) (priceTable, string, error) {
 		return nil, "", wire.ErrInvalid
 	}
 	file := strings.TrimSpace(cfg.SettingsFile)
-	if file == "" {
-		file = defaultSettingsFile
-	}
 	if len(file) > 1024 || strings.ContainsRune(file, 0) {
 		return nil, "", wire.ErrInvalid
 	}

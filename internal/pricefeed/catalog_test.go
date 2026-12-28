@@ -1,12 +1,42 @@
 package pricefeed
 
 import (
+	"bytes"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestPriceCache(t *testing.T) {
+	catalog, err := parse([]byte(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := EncodeCache(catalog)
+	if err != nil || bytes.Contains(data, []byte("modalities")) || bytes.Contains(data, []byte("gpt-image")) {
+		t.Fatal("缓存应只包含筛选后的报价", err)
+	}
+	got, err := DecodeCache(bytes.NewReader(data))
+	if err != nil || !reflect.DeepEqual(got, catalog) {
+		t.Fatal("缓存应保留上下文分档、免费和缺失缓存价的区别", err)
+	}
+	for _, bad := range []string{
+		`{}`, string(data) + "{}",
+		`{"version":2,"models":{"gpt-demo":[{"input":1,"output":2}]}}`,
+		`{"version":1,"models":{"bad label":[{"input":1,"output":2}]}}`,
+		`{"version":1,"models":{"gpt-demo":[{"input":1}]}}`,
+		`{"version":1,"models":{"gpt-demo":[{"input":1,"output":2,"cache_read":-1}]}}`,
+		`{"version":1,"models":{"gpt-demo":[{"after":1,"input":1,"output":2}]}}`,
+		`{"version":1,"models":{"gpt-demo":[{"input":1,"output":2},{"after":0,"input":1,"output":2}]}}`,
+	} {
+		if _, err := DecodeCache(strings.NewReader(bad)); err == nil {
+			t.Fatal("接受了无效的价表缓存", bad)
+		}
+	}
+}
 
 type roundTrip func(*http.Request) (*http.Response, error)
 

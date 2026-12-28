@@ -149,6 +149,10 @@ func TestSettingsValidation(t *testing.T) {
 func TestPriceAliasesLookup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	read := 0.0
+	catalog := monitor.Catalog{"target-cloud": {{Input: 1, Output: 2, Read: &read}}}
+	if err := writePrices(path, catalog); err != nil {
+		t.Fatal(err)
+	}
 	p := &pricing{fetch: func() (monitor.Catalog, error) { return nil, errors.New("unused") }}
 	if err := p.configure(priceTable{
 		"direct":        {Input: 9, Output: 9, Read: 9, Write: 9},
@@ -156,8 +160,6 @@ func TestPriceAliasesLookup(t *testing.T) {
 	}, path); err != nil {
 		t.Fatal(err)
 	}
-	catalog := monitor.Catalog{"target-cloud": {{Input: 1, Output: 2, Read: &read}}}
-	p.cloud.Store(&catalog)
 	if err := p.saveAliases(map[string]string{
 		"direct":       "target-cloud",
 		"alias-custom": "target-custom",
@@ -203,6 +205,12 @@ func TestUsagePriceAlias(t *testing.T) {
 	if res := managementCall(t, h, "PUT", api+"settings", []byte(`{"price_aliases":{"deepseek-v4.1-flash":"gpt-5.4"}}`)); res.StatusCode != 200 {
 		t.Fatalf("保存别名失败: %d %s", res.StatusCode, res.Body)
 	}
+	// 重新加载动态库后，单靠设置目录就应能离线估算费用。
+	h = handler(w, func() (monitor.Catalog, error) {
+		t.Fatal("重启不应自动联网")
+		return nil, nil
+	})
+	registerWithSettings(t, h, path)
 	r := pluginapi.RequestInterceptRequest{RequestID: "alias-req", RequestedModel: "deepseek-v4.1-flash", Model: "deepseek-v4.1-flash", Metadata: map[string]any{"selection_id": "alias-sel"}}
 	invoke(t, h, pluginabi.MethodRequestInterceptBefore, r, nil)
 	invoke(t, h, pluginabi.MethodRequestInterceptAfter, r, nil)
@@ -220,5 +228,119 @@ func TestUsagePriceAlias(t *testing.T) {
 	if m == nil || m.CacheRate == nil || *m.CacheRate != .5 || m.Cost == nil || !m.Cost.Cloud ||
 		m.Cost.PricedAs != "gpt-5.4" || math.Abs(m.Cost.Total-.00225) > 1e-12 {
 		t.Fatalf("别名计费异常: %+v", m)
+	}
+}
+
+func TestDefaultSettingsSurviveUpgrade(t *testing.T) {
+	// 两个工作目录只共享 plugins 卷，模拟更新镜像后重建容器。
+	volume := t.TempDir()
+	start := func() wire.Handler {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		if err := os.Symlink(volume, "plugins"); err != nil {
+			t.Fatal(err)
+		}
+		h := handler(monitor.NewWatchers(time.Now), func() (monitor.Catalog, error) {
+			return monitor.Catalog{"gpt-demo": {{Input: 1, Output: 2}}}, nil
+		})
+		invoke(t, h, pluginabi.MethodPluginRegister, priceConfig{}, nil)
+		return h
+	}
+	h := start()
+	if res := managementCall(t, h, "PUT", api+"settings", []byte(`{"price_aliases":{"demo":"gpt-demo"}}`)); res.StatusCode != 200 {
+		t.Fatal(res.StatusCode)
+	}
+	if res := managementCall(t, h, "POST", api+"prices", nil); res.StatusCode != 200 {
+		t.Fatal(res.StatusCode)
+	}
+	invoke(t, h, pluginabi.MethodPluginQuiesce, struct{}{}, nil)
+	res := managementCall(t, start(), "GET", api+"settings", nil)
+	var got settingsResponse
+	if res.StatusCode != 200 || json.Unmarshal(res.Body, &got) != nil || got.PriceAliases["demo"] != "gpt-demo" ||
+		len(got.CloudModels) != 1 || got.CloudModels[0] != "gpt-demo" {
+		t.Fatalf("重建后应保留别名和价表，实际为 %s", res.Body)
+	}
+}
+
+func TestMigrateLegacyAliases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := writeAliases(legacySettingsFile, aliasTable{"old": "gpt-demo"}); err != nil {
+		t.Fatal(err)
+	}
+	custom, err := loadSettings("elsewhere.json")
+	if err != nil || len(custom.aliases) != 0 {
+		t.Fatal("显式指定路径时不应导入默认别名")
+	}
+	// 用失效的目录链接模拟无法创建新文件，确认旧别名仍能使用。
+	if err := os.Symlink("missing-volume", "plugins"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := loadSettings(""); err != nil || pending.aliases["old"] != "gpt-demo" || !pending.migrationPending {
+		t.Fatal("迁移失败应保留旧别名并提示重新保存", err)
+	}
+	if err := os.Remove("plugins"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := loadSettings("")
+	if err != nil || first.aliases["old"] != "gpt-demo" || first.migrationPending {
+		t.Fatal("未导入旧文件", err)
+	}
+	for _, path := range []string{legacySettingsFile, defaultSettingsFile} {
+		if aliases, err := loadAliases(path); err != nil || aliases["old"] != "gpt-demo" {
+			t.Fatal("迁移后应保留原文件和新副本", path, err)
+		}
+	}
+	if err := writeAliases(defaultSettingsFile, aliasTable{}); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := loadSettings(""); err != nil || len(next.aliases) != 0 {
+		t.Fatal("清空后不能重新导入旧别名", err)
+	}
+}
+
+func TestPriceCacheFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "my-settings.json")
+	cache := priceCachePath(path)
+	original := monitor.Catalog{"gpt-demo": {{Input: 1}}}
+	if err := writePrices(path, original); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(cache); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("价表权限有误", err)
+	}
+	p := &pricing{fetch: func() (monitor.Catalog, error) {
+		return monitor.Catalog{"gpt-demo": {{Input: 2}}}, nil
+	}}
+	if err := p.configure(nil, path); err != nil {
+		t.Fatal(err)
+	}
+	// 用同名目录模拟无法原子替换，即使以 root 执行也会失败。
+	if err := os.Remove(cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if count, status := p.refresh(); count != 0 || status != 500 {
+		t.Fatal("写入失败不应报告成功", count, status)
+	}
+	if _, tiers, _ := p.lookup("gpt-demo"); len(tiers) != 1 || tiers[0].Input != 1 {
+		t.Fatal("写入失败不应覆盖原价表")
+	}
+	if err := os.Remove(cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cache, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.saveAliases(aliasTable{"demo": "gpt-demo"}); err != nil {
+		t.Fatal(err)
+	}
+	var restarted pricing
+	if err := restarted.configure(nil, path); err != nil {
+		t.Fatal("价表缓存损坏不应阻止加载", err)
+	}
+	if _, tiers, name := restarted.lookup("demo"); tiers != nil || name != "gpt-demo" {
+		t.Fatal("价表损坏时应保留别名")
 	}
 }
