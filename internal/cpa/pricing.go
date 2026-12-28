@@ -92,47 +92,43 @@ func (p *pricing) refresh() (int, int) {
 	return len(table), http.StatusOK
 }
 
-// resolveAlias 返回别名链的最终模型；没有别名时 ok 为 false，遇到异常环时 target 为空。
-func resolveAlias(aliases aliasTable, model string) (target string, ok bool) {
-	target, ok = aliases[model]
-	if !ok {
-		return "", false
+func billingModel(model string, custom priceTable, aliases aliasTable) string {
+	// 完整模型名的配置优先。去前缀后仍先查自定义价，再解析计费别名。
+	if custom[model] == nil && aliases[model] == "" {
+		model = monitor.BasePriceModel(model)
 	}
-	seen := map[string]bool{model: true}
+	if custom[model] != nil || aliases[model] == "" {
+		return model
+	}
+	// 设置保存时已排除循环，仍限制查找次数。别名终点只查价，不重新展开别名。
 	for range maxAliases {
-		if target == "" || seen[target] {
-			return "", true
+		model = aliases[model]
+		if aliases[model] == "" {
+			if custom[model] == nil {
+				return monitor.BasePriceModel(model)
+			}
+			return model
 		}
-		seen[target] = true
-		next, found := aliases[target]
-		if !found {
-			return target, true
-		}
-		target = next
 	}
-	return "", true
+	return ""
 }
 
 func (p *pricing) lookup(model string) (*monitor.Price, []monitor.PriceTier, string) {
-	custom := p.custom.Load()
-	if custom != nil {
-		if price := (*custom)[model]; price != nil {
-			return price, nil, ""
-		}
+	var custom priceTable
+	if table := p.custom.Load(); table != nil {
+		custom = *table
 	}
-	target, pricedAs := model, ""
-	if aliases := p.aliases.Load(); aliases != nil {
-		if resolved, ok := resolveAlias(*aliases, model); ok {
-			if resolved == "" {
-				return nil, nil, ""
-			}
-			target, pricedAs = resolved, resolved
-			if custom != nil {
-				if price := (*custom)[target]; price != nil {
-					return price, nil, pricedAs
-				}
-			}
-		}
+	var aliases aliasTable
+	if table := p.aliases.Load(); table != nil {
+		aliases = *table
+	}
+	target := billingModel(model, custom, aliases)
+	pricedAs := ""
+	if target != model {
+		pricedAs = target
+	}
+	if price := custom[target]; price != nil {
+		return price, nil, pricedAs
 	}
 	if cloud := p.cloud.Load(); cloud != nil && monitor.ValidModelName(target) {
 		return nil, cloud.Lookup(target), pricedAs

@@ -3,6 +3,7 @@ package cpa
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -103,6 +104,47 @@ func TestUsagePricing(t *testing.T) {
 	for _, row := range w.Current().List(monitor.Query{}).Items {
 		if row.Requested == "two" && (row.Cost == nil || row.Cost.Cloud || math.Abs(row.Cost.Write-.000255) > 1e-12) {
 			t.Fatal("更新不应重算旧记录")
+		}
+	}
+}
+
+func TestPrefixedPriceLookup(t *testing.T) {
+	custom := priceTable{
+		"demo":        {Input: 2},
+		"fixed/demo":  {Input: 3},
+		"fixed/cloud": {Input: 4},
+	}
+	aliases := aliasTable{
+		"demo":       "cloud",
+		"fixed/demo": "cloud",
+		"route/demo": "alias",
+		"alias":      "cloud",
+		"other":      "vendor/demo",
+	}
+	cloud := monitor.Catalog{"cloud": {{Input: 5}}}
+	var p pricing
+	p.custom.Store(&custom)
+	p.aliases.Store(&aliases)
+	p.cloud.Store(&cloud)
+	for _, tc := range []struct {
+		model, pricedAs string
+		price           *monitor.Price
+		tiers           []monitor.PriceTier
+	}{
+		{"fixed/demo", "", custom["fixed/demo"], nil},
+		{"fixed/cloud", "", custom["fixed/cloud"], nil},
+		{"route/demo", "cloud", nil, cloud["cloud"]},
+		{"vendor/demo", "demo", custom["demo"], nil},
+		{"vendor/alias", "cloud", nil, cloud["cloud"]},
+		{"vendor/other", "demo", custom["demo"], nil},
+		{"vendor/cloud", "cloud", nil, cloud["cloud"]},
+		{"vendor/gpt-6.3-astra", "gpt-6.3-astra", nil, nil},
+		{"vendor/", "", nil, nil},
+		{"sk-synthetic/cloud", "", nil, nil},
+	} {
+		price, tiers, pricedAs := p.lookup(tc.model)
+		if price != tc.price || pricedAs != tc.pricedAs || !slices.Equal(tiers, tc.tiers) {
+			t.Errorf("%s: 自定义价 %+v，云端价 %+v，计价模型 %q", tc.model, price, tiers, pricedAs)
 		}
 	}
 }

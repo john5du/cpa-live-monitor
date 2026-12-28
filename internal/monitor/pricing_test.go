@@ -22,6 +22,8 @@ func TestEstimate(t *testing.T) {
 		{"按含缓存的总输入区分长上下文", Usage{Format: OpenAITokens, Model: "gpt-5.4-2026-03-05", Input: 300000, Read: 150000, Output: 1000}, .5,
 			Cost{Input: .75, Read: .075, Output: .0225, Total: .8475}},
 		{"恰好达到阈值不加价", Usage{Format: OpenAITokens, Model: "gpt-5.4", Input: 272000}, 0, Cost{Input: .68, Total: .68}},
+		{"多级前缀保留快照和长上下文分档", Usage{Format: OpenAITokens, Model: "route/vendor/GPT-5.4-2026-03-05", Input: 300000}, 0,
+			Cost{Input: 1.5, Total: 1.5}},
 		{"兼容接口自定义固定价格", Usage{Format: OpenAITokens, Model: "demo", Input: 1000, Write: 200, Read: 500, Output: 100, CustomPrice: &Price{Input: 2, Write: 3, Read: .1, Output: 4}}, .5,
 			Cost{Input: .0006, Read: .00005, Write: .0006, Output: .0004, Total: .00165, Custom: true}},
 		{"明确的零单价", Usage{Format: OpenAITokens, Model: "gpt-5", Input: 100, CustomPrice: &Price{}}, 0, Cost{Custom: true}},
@@ -55,6 +57,9 @@ func TestUncertainEstimates(t *testing.T) {
 	}
 	for _, u := range []Usage{
 		{Format: OpenAITokens, Model: "gpt-5-unknown", Input: 10, Read: 5},
+		{Format: OpenAITokens, Model: "route/gpt-5-unknown", Input: 10, Read: 5},
+		{Format: OpenAITokens, Model: "route//gpt-5", Input: 10, Read: 5},
+		{Format: OpenAITokens, Model: "route/gpt-5", Input: 10, Read: 5, NonText: true},
 		{Format: OpenAITokens, Model: "gpt-5", Input: 10, Read: 5, NonText: true},
 		{Format: OpenAITokens, Model: "gpt-5.4-pro", Input: 10, Read: 5},
 		{Format: ClaudeTokens, Model: "claude-sonnet-4-6", Read: 5, Write: 5},
@@ -121,6 +126,11 @@ func TestCloudPrices(t *testing.T) {
 	u.CloudPrices = catalog.Lookup(u.Model)
 	if _, c := u.estimate(); c == nil || !c.Cloud || c.Write != .00155 {
 		t.Fatal("云端单价未区分 Claude 两种写入时长")
+	}
+	u.Model = "route/Claude-demo"
+	u.CloudPrices = catalog.Lookup(u.Model)
+	if _, c := u.estimate(); c == nil || !c.Cloud || c.Write != .00155 {
+		t.Fatal("带前缀的 Claude 应沿用云端价格和缓存写入时长")
 	}
 	u.Write1h = 0
 	if _, c := u.estimate(); c != nil {

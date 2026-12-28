@@ -15,6 +15,15 @@ const (
 // ValidModelName 限定价表只能引用允许展示的模型名。
 func ValidModelName(model string) bool { return label(model) != "" }
 
+// BasePriceModel 仅在查价时去掉路由前缀，保留模型本身的版本和后缀。
+func BasePriceModel(model string) string {
+	i := strings.LastIndexByte(model, '/')
+	if i <= 0 || strings.Contains(model, "//") || !ValidModelName(model) || !ValidModelName(model[i+1:]) {
+		return model
+	}
+	return model[i+1:]
+}
+
 // Price 是单个模型的自定义固定单价，单位为美元 / 百万 Token。
 type Price struct {
 	Input, Read, Write, Output float64
@@ -31,7 +40,7 @@ type Catalog map[string][]PriceTier
 
 // Lookup 只保留该次用量对应的只读分档，不让待关联事件持有整张旧价表。
 func (c Catalog) Lookup(model string) []PriceTier {
-	model = strings.TrimPrefix(strings.ToLower(model), "models/")
+	model = strings.ToLower(BasePriceModel(model))
 	if tiers := c[model]; len(tiers) != 0 {
 		return tiers
 	}
@@ -50,12 +59,11 @@ type Cost struct {
 	PricedAs string  `json:"priced_as,omitempty"`
 }
 
-func (u Usage) unitPrice(billModel string, input int64) (Price, bool) {
+func (u Usage) unitPrice(model string, input int64) (Price, bool) {
 	if u.CustomPrice != nil {
 		return *u.CustomPrice, true
 	}
 	if len(u.CloudPrices) == 0 {
-		model := strings.TrimPrefix(strings.ToLower(billModel), "models/")
 		p, ok := standardPrice(model, input)
 		if strings.HasPrefix(model, "claude-") {
 			p.Write = 1.25 * p.Input
@@ -116,13 +124,13 @@ func (u Usage) estimate() (*float64, *Cost) {
 	if u.PriceModel != "" {
 		billModel = u.PriceModel
 	}
-	price, ok := u.unitPrice(billModel, input)
+	model := strings.ToLower(BasePriceModel(billModel))
+	price, ok := u.unitPrice(model, input)
 	if !ok {
 		return &rate, nil
 	}
 	write := float64(u.Write) * price.Write
 	if u.CustomPrice == nil && (u.Write != 0 || u.Write5m != 0 || u.Write1h != 0) {
-		model := strings.TrimPrefix(strings.ToLower(billModel), "models/")
 		if strings.HasPrefix(model, "claude-") {
 			// Claude 的缓存写入单价对应 5 分钟，1 小时按普通输入的两倍估算。
 			if u.Write5m < 0 || u.Write1h < 0 || u.Write5m != u.Write-u.Write1h {

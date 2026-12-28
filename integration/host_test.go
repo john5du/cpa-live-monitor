@@ -138,6 +138,11 @@ api-keys:
       base-url: %s/v1
       keys: [{api-key: synthetic-a}, {api-key: synthetic-b}]
       models: [{name: test-upstream, alias: demo}]
+    - name: routed
+      prefix: route
+      base-url: %s/v1
+      keys: [{api-key: synthetic-c}]
+      models: [{name: gpt-6.3-astra}]
 observability:
   usage: {usage-statistics-enabled: true}
 plugins:
@@ -148,7 +153,7 @@ plugins:
       enabled: true
       prices:
         test-upstream: {input: 2, cache_read: 0.5, cache_write: 3, output: 5}
-`, port, l.admin, l.client, upstream)
+`, port, l.admin, l.client, upstream, upstream)
 	must(os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0600))
 	cmd := exec.Command(host, "-config", "./config.yaml", "-local-model")
 	cmd.Dir = dir
@@ -161,7 +166,7 @@ plugins:
 		l.http.CloseIdleConnections()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		for _, bad := range []string{l.admin, l.client, "synthetic-a", "synthetic-b"} {
+		for _, bad := range []string{l.admin, l.client, "synthetic-a", "synthetic-b", "synthetic-c"} {
 			if strings.Contains(log.String(), bad) {
 				t.Error("日志出现合成密钥")
 			}
@@ -172,6 +177,69 @@ plugins:
 		return code == 200 && bytes.Contains(b, []byte("CPA Live Monitor"))
 	})
 	return l
+}
+
+func writeReply(w http.ResponseWriter, body string, stream bool) {
+	if stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk := strings.ReplaceAll(strings.Replace(body, `"message":`, `"delta":`, 1), `"chat.completion"`, `"chat.completion.chunk"`)
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, body)
+}
+
+func TestCPAPrefixedModel(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	const requested = "route/" + model
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model  string
+			Stream bool
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Model != model {
+			t.Error("上游未收到去掉路由前缀的模型名")
+		}
+		served := model
+		if req.Stream {
+			served = "vendor/" + model
+		}
+		writeReply(w, strings.Replace(reply, "test-upstream", served, 1), req.Stream)
+	}))
+	defer mock.Close()
+	l := start(t, mock.URL)
+	l.watch(t, "POST", viewerA, l.admin, 204)
+	for _, tc := range []struct {
+		stream           bool
+		served, pricedAs string
+	}{{false, model, ""}, {true, "vendor/" + model, model}} {
+		body := strings.Replace(payload, `"demo"`, fmt.Sprintf(`%q,"stream":%t`, requested, tc.stream), 1)
+		code, _ := l.send(context.Background(), "POST", chat, l.client, body)
+		if code != 200 {
+			t.Fatal("带前缀的请求失败", code)
+		}
+		var row monitor.Row
+		eventually(t, func() bool {
+			var p monitor.Page
+			code, b := l.get(management+"requests", l.admin)
+			if code != 200 || json.Unmarshal(b, &p) != nil {
+				return false
+			}
+			for _, item := range p.Items {
+				if item.Stream == tc.stream && item.Status == "succeeded" && item.Metrics != nil {
+					row = item
+					return true
+				}
+			}
+			return false
+		})
+		// 7 个普通输入、14 个缓存读取、4 个输出。
+		if row.Requested != requested || row.Model != tc.served || row.Cost == nil ||
+			row.Cost.PricedAs != tc.pricedAs || math.Abs(row.Cost.Total-.0002216) > 1e-12 {
+			t.Fatalf("请求模型 %q，实际模型 %q，预估成本 %+v", row.Requested, row.Model, row.Cost)
+		}
+	}
 }
 
 func TestCPA(t *testing.T) {
@@ -199,14 +267,7 @@ func TestCPA(t *testing.T) {
 		}
 		var data struct{ Stream bool }
 		_ = json.Unmarshal(b, &data)
-		if data.Stream {
-			w.Header().Set("Content-Type", "text/event-stream")
-			chunk := strings.ReplaceAll(strings.Replace(reply, `"message":`, `"delta":`, 1), `"chat.completion"`, `"chat.completion.chunk"`)
-			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, reply)
+		writeReply(w, reply, data.Stream)
 	}))
 	defer mock.Close()
 	l := start(t, mock.URL)
