@@ -11,6 +11,14 @@ async page => {
   const focused = selector => el(selector).evaluate(node => node === document.activeElement);
   const auth = 'synthetic-browser-only';
   const storageKey = 'cpa-live-monitor.managementKey';
+  const languageKey = 'cpa-live-monitor.language';
+  const panelKey = 'cli-proxy-language';
+  async function chooseLanguage(code) {
+    await el('#language').click();
+    const option = code ? `[role="menuitemradio"][lang="${code}"]` : '[role="menuitem"]';
+    await el(option).click();
+    check(await focused('#language'), '语言切换后未归还焦点');
+  }
   const saved = () => page.evaluate(([name, value]) => localStorage.getItem(name) === value, [storageKey, auth]);
   const remember = async () => {
     await el('#key').fill(auth);
@@ -103,7 +111,34 @@ async page => {
     return route.fulfill({json:data});
   });
   try {
+    // 浏览器首选英文，面板和插件各自的偏好应按优先级生效。
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'languages', {value:['en-US', 'zh-CN']});
+    });
     await page.clock.install();
+    await page.reload();
+    check(await el('html').getAttribute('lang') === 'en' && (await page.title()).includes('Live Requests') &&
+      (await el('meta[name="description"]').getAttribute('content')).includes('latency'), '未跟随英文浏览器');
+    await el('#language').focus();
+    await page.keyboard.press('ArrowDown');
+    check(await focused('[role="menuitemradio"][lang="en"]'), '打开语言菜单时未聚焦当前语言');
+    await page.keyboard.press('ArrowUp');
+    check(await focused('[role="menuitemradio"][lang="zh-CN"]'), '无法用方向键选择语言');
+    await page.keyboard.press('Shift+Tab');
+    check(await focused('#language') && !await el('[role="menu"]').count(), '反向切换焦点后语言菜单仍然打开');
+    await el('form button').click();
+    await el('#hint').getByText('Enter your management key.').waitFor({timeout:3000});
+    await el('#key').fill(auth);
+    await chooseLanguage('zh-CN');
+    check(await el('#key').inputValue() === auth && await el('#hint').textContent() === '请输入管理密钥。' &&
+      await page.evaluate(key => localStorage.getItem(key) === null, panelKey), '切换语言影响了密钥、提示或面板设置');
+    await page.reload();
+    check(await el('html').getAttribute('lang') === 'zh-CN' && !await saved(), '未保留手动选择或意外保存了密钥');
+    await chooseLanguage('');
+    check(await el('html').getAttribute('lang') === 'en' &&
+      await page.evaluate(() => localStorage.length === 0), '未恢复跟随浏览器');
+    const panelValue = JSON.stringify({state:{language:'zh-CN'},version:0});
+    await page.evaluate(([name,value]) => localStorage.setItem(name,value), [panelKey,panelValue]);
     await page.reload();
     check((await el('main').innerText()).trim().replace(/\s+/g, ' ') === '管理密钥 进入', '登录页文案不符合预期');
     check(!await el('#remember').isChecked(), '默认不应记住密钥');
@@ -112,7 +147,8 @@ async page => {
     await el('form button').click();
     await el('tbody tr').first().waitFor({timeout:4000});
     check(!await el('tbody tr.arriving').count(), '首次加载不应把整页当成新请求');
-    check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '未勾选就保存了密钥');
+    check(await page.evaluate(([name,value]) => localStorage.length === 1 && localStorage.getItem(name) === value &&
+      sessionStorage.length === 0, [panelKey,panelValue]), '未勾选就保存了密钥或更改了面板偏好');
     const accountCells = el('tbody td:nth-child(3)');
     check(await accountCells.first().locator('.account-sub').textContent() === email &&
       (await accountCells.first().textContent()).includes('codex · OAuth'), '未显示完整邮箱、供应商或认证方式');
@@ -150,8 +186,20 @@ async page => {
     await el('#reload').click(); await wait(300);
     check(requests === initial+1, '暂停时手动刷新异常');
     check(updates === 0, '登录、心跳或列表刷新不应更新价表');
+    const pausedViewer = [...viewers][0];
+    await chooseLanguage('en');
+    check(await el('#count').textContent() === '2 requests' && await el('#toggle').textContent() === 'Resume' &&
+      await el('tbody .status-main').last().textContent() === 'Canceled' &&
+      await el('.status-tab[data-status="succeeded"]').textContent() === 'Success' &&
+      await el('tbody tr').first().locator('td:nth-child(8)').getAttribute('data-label') === 'Speed' &&
+      await el('#logout').getAttribute('aria-label') === 'Forget key and lock', '英文列表、窄屏标签或操作提示未同步更新');
     await el('#update-prices').click();
     check(await el('#update-prices').isDisabled(), '下载期间未禁用更新按钮');
+    await el('#price-status').filter({hasText:'42 models'}).waitFor({timeout:3000});
+    await chooseLanguage('');
+    check(viewers.size === 1 && viewers.has(pausedViewer) && await el('html').getAttribute('lang') === 'zh-CN' &&
+      await page.evaluate(([name,value]) => localStorage.getItem(name) === value, [panelKey,panelValue]),
+      '恢复跟随面板时改变了监听或原有面板设置');
     await el('#price-status').filter({hasText:'42 个模型'}).waitFor({timeout:3000});
     mode = 'offline';
     await el('#update-prices').click();
@@ -262,6 +310,9 @@ async page => {
     await remember();
     await el('#storage-warning').waitFor({timeout:3000});
     check(!await saved() && await el('#log').isVisible(), '存储受限时未降级为当前页面连接');
+    await chooseLanguage('en');
+    check((await el('#storage-warning').textContent()).includes('could not save'), '存储受限时未能切换语言');
+    await chooseLanguage('zh-CN');
     await el('#toggle').click();
     mode = 'detail-error';
     await el('tbody tr').first().click();
@@ -383,7 +434,7 @@ async page => {
     check(!leaked, '自动连接 URL 含凭据');
     return '通过';
   } finally {
-    await page.evaluate(name => localStorage.removeItem(name), storageKey);
+    await page.evaluate(keys => keys.forEach(key => localStorage.removeItem(key)), [storageKey,languageKey,panelKey]);
     await page.reload();
     await page.unrouteAll({behavior:'wait'});
   }

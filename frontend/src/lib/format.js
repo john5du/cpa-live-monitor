@@ -1,22 +1,12 @@
-export const statuses = {
-  all: '全部状态',
-  active: '进行中',
-  succeeded: '成功',
-  failed: '失败',
-  rejected: '被拒绝',
-  canceled: '已取消',
-  unknown: '未知'
-};
-
 export const authTypes = {oauth:'OAuth', api_key:'API Key'};
-export const accountStates = {active:'正常', pending:'待处理', refreshing:'刷新中', error:'异常', disabled:'已禁用', unavailable:'不可用'};
 
 export const emptyMark = '\u2014';
 
-const fmt = new Intl.NumberFormat('zh-CN');
-const clock = new Intl.DateTimeFormat('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+// 两种语言共用千位分组、24 小时时钟与美元计价，保持列表列宽稳定。
+const fmt = new Intl.NumberFormat('en-US');
+const clock = new Intl.DateTimeFormat('en-US', {hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'});
 const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', minimumFractionDigits:4, maximumFractionDigits:6});
-const rate = new Intl.NumberFormat('zh-CN', {maximumFractionDigits:1});
+const rate = new Intl.NumberFormat('en-US', {maximumFractionDigits:1});
 
 export const time = ms => ms == null ? emptyMark : clock.format(ms);
 export const number = value => value == null ? emptyMark : fmt.format(value);
@@ -29,7 +19,15 @@ export function percent(rate) {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
-export const duration = ms => ms == null ? emptyMark : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms/1000).toFixed(2)} s` : `${Math.floor(ms/60000)} 分 ${Math.floor(ms/1000)%60} 秒`;
+export function duration(ms, language = 'zh-CN') {
+  if (ms == null) return emptyMark;
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(2)} s`;
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor(ms / 1000) % 60;
+  return language === 'en' ? `${minutes} min ${seconds} s` : `${minutes} 分 ${seconds} 秒`;
+}
+
 export const offsetLabel = ms => ms < 0 ? '' : ms < 1000 ? `+${ms} ms` : `+${(ms/1000).toFixed(2)} s`;
 
 // 仅用同一次用量上报的输出 Token、总耗时和 TTFT 计算，生成耗时必须为正。

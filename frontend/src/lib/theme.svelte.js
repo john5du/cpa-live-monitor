@@ -1,5 +1,5 @@
 // 主题不读写存储：同源嵌入时跟随 CPA 宿主 data-theme，独立打开时跟随系统深浅色。
-export const theme = $state({icon: 'moon', label: '切换深浅色'});
+export const theme = $state({icon: 'moon'});
 
 let disposeTheme = null;
 let toggle = () => {};
@@ -25,7 +25,6 @@ export function startTheme() {
     rootEl.classList.toggle('dark', normalized === 'dark');
     const isDark = normalized === 'dark';
     theme.icon = isDark ? 'sun' : 'moon';
-    theme.label = isDark ? '切换为浅色主题' : '切换为深色主题';
   }
 
   function readParentTheme() {

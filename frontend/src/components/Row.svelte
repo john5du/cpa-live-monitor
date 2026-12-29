@@ -1,5 +1,6 @@
 <script>
-  import {authTypes, duration, emptyMark, money, number, percent, speed, time, tokenSpeed, accountName, hitTone, lookup} from '../lib/format.js';
+  import {duration, language, statusText, t} from '../lib/i18n.svelte.js';
+  import {authTypes, emptyMark, money, number, percent, speed, time, tokenSpeed, accountName, hitTone, lookup} from '../lib/format.js';
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
   import FastBadge from './FastBadge.svelte';
@@ -21,7 +22,7 @@
     item.justEnded && 'just-ended'
   ]);
   let rewritten = $derived(item.model && item.model !== item.requested_model ? `→ ${item.model}` : '');
-  let modelTitle = $derived([item.requested_model, eff ? `思考强度: ${eff}` : '', rewritten].filter(Boolean).join(' '));
+  let modelTitle = $derived([item.requested_model, eff ? t('effortHint', eff) : '', rewritten].filter(Boolean).join(' '));
 
   let accountInfo = $derived(lookup(accounts, item.account));
   let provider = $derived(item.provider || accountInfo?.provider);
@@ -36,14 +37,12 @@
 
   let ttft = $derived(m?.ttft_ms);
   let latencyTitle = $derived(ttft != null
-    ? `总耗时 ${duration(item.duration_ms)} / TTFT ${duration(ttft)}`
-    : `总耗时 ${duration(item.duration_ms)}`);
+    ? `${t('totalDuration')} ${duration(item.duration_ms)} / TTFT ${duration(ttft)}`
+    : `${t('totalDuration')} ${duration(item.duration_ms)}`);
 
   let speedText = $derived(speed(tokenSpeed(m?.output, m?.latency_ms, m?.ttft_ms)));
-  let speedTitle = $derived(speedText === emptyMark ? '' : `生成速度 ${speedText}（输出 Token ÷ (耗时 - TTFT)）`);
-  let usageTitle = $derived(m
-    ? `输入 ${number(m.input)} / 输出 ${number(m.output)} / 缓存读取 ${number(m.cache_read)} / 缓存率 ${percent(m.cache_rate)}`
-    : '');
+  let speedTitle = $derived(speedText === emptyMark ? '' : t('speedTitle', speedText));
+  let usageTitle = $derived(m ? t('usageTitle', m) : '');
   let costText = $derived(money(m?.cost_usd?.total));
 
   function rowKeydown(event) {
@@ -56,7 +55,7 @@
 </script>
 
 <tr class={rowClass} tabindex="0" aria-selected={selected ? 'true' : 'false'} onclick={event => onopen(item.id, event.currentTarget)} onkeydown={rowKeydown}>
-  <td title={new Date(item.started_ms).toLocaleString('zh-CN')}>{time(item.started_ms)}</td>
+  <td title={new Date(item.started_ms).toLocaleString(language.code)}>{time(item.started_ms)}</td>
   <td title={modelTitle}>
     <div class="model-head">
       {#if item.requested_model}
@@ -75,7 +74,7 @@
     {#if !ip}<span class="empty-val">{emptyMark}</span>{:else}<span class="mono ip-val">{ip}</span>{#if host}<span class="sub mono ip-host">{host}</span>{/if}{/if}
   </td>
   <td><StatusPill item={item} /></td>
-  <td title={isActive ? '进行中' : latencyTitle}>
+  <td title={isActive ? statusText('active') : latencyTitle}>
     <div class="cell-latency">
       <span class={['dur-val', !isActive && duration(item.duration_ms) === emptyMark && 'empty-val']} data-started={isActive ? item.started_ms : undefined}><Duration active={isActive} startedMs={item.started_ms} durationMs={item.duration_ms} /></span>
       {#if ttft != null}<span class="ttft-sub">TTFT {duration(ttft)}</span>{/if}
@@ -83,12 +82,12 @@
   </td>
   <td title={usageTitle}>
     {#if !m}
-      <span class="empty-val no-usage">{emptyMark}</span>
+      <span class="empty-val no-usage" data-label={t('tokensCache')}>{emptyMark}</span>
     {:else}
       <div class="cell-tokens">
-        <div class="tok-io"><span class="tok-tag">入</span><span class={['tok-in mono', number(m.input) === emptyMark && 'empty-val']}>{number(m.input)}</span><span class="tok-sep">/</span><span class="tok-tag">出</span><span class={['tok-out mono', number(m.output) === emptyMark && 'empty-val']}>{number(m.output)}</span></div>
+        <div class="tok-io"><span class="tok-tag">{t('inputShort')}</span><span class={['tok-in mono', number(m.input) === emptyMark && 'empty-val']}>{number(m.input)}</span><span class="tok-sep">/</span><span class="tok-tag">{t('outputShort')}</span><span class={['tok-out mono', number(m.output) === emptyMark && 'empty-val']}>{number(m.output)}</span></div>
         <div class="tok-cache">
-          <span class="tok-cache-read mono">{m.cache_read != null ? `缓存 ${number(m.cache_read)}` : (m.cache_rate == null ? '缓存' : `缓存 ${emptyMark}`)}</span>
+          <span class="tok-cache-read mono">{m.cache_read != null ? `${t('cache')} ${number(m.cache_read)}` : (m.cache_rate == null ? t('cache') : `${t('cache')} ${emptyMark}`)}</span>
           <span class={['cache-rate mono', percent(m.cache_rate) === emptyMark && 'empty-val']} data-hit={m.cache_rate == null ? undefined : hitTone(m.cache_rate)}>{percent(m.cache_rate)}</span>
           {#if m.cache_rate != null}
             <SvgBar segments={[{value: m.cache_rate, cls: `seg-cache-${hitTone(m.cache_rate)}`}]} total={1} css="mini-bar" viewWidth={28} viewHeight={4} />
@@ -97,7 +96,7 @@
       </div>
     {/if}
   </td>
-  <td title={speedTitle}><span class={['tok-speed mono', speedText === emptyMark && 'empty-val']}>{speedText}</span></td>
-  <td><span class={['cost-val mono', costText === emptyMark && 'empty-val']}>{costText}</span></td>
-  <td><button class="row-open" type="button" tabindex="-1" aria-label="查看请求详情"><svg aria-hidden="true"><use href="#next"/></svg></button></td>
+  <td data-label={t('speed')} title={speedTitle}><span class={['tok-speed mono', speedText === emptyMark && 'empty-val']}>{speedText}</span></td>
+  <td data-label={t('estimatedCost')}><span class={['cost-val mono', costText === emptyMark && 'empty-val']}>{costText}</span></td>
+  <td><button class="row-open" type="button" tabindex="-1" aria-label={t('viewRequest')}><svg aria-hidden="true"><use href="#next"/></svg></button></td>
 </tr>

@@ -1,9 +1,9 @@
-import {number, statuses} from './format.js';
 import {setClockNow} from './clock.svelte.js';
 import {showToast} from './toast.svelte.js';
 import {tick as nextTick} from 'svelte';
 
 export const pageLimit = 50;
+export const statusTabs = ['all', 'active', 'succeeded', 'failed'];
 export const moreStatuses = new Set(['rejected', 'canceled', 'unknown']);
 
 const storageKey = 'cpa-live-monitor.managementKey';
@@ -17,10 +17,10 @@ export const app = $state({
   remembered: false,
   formBusy: false,
   restoreVisible: false,
-  restoreStatus: '正在自动连接…',
   retryVisible: false,
   hint: '',
   storageWarning: false,
+  forgetFailed: false,
   snapshot: null,
   accounts: {},
   hosts: {},
@@ -35,7 +35,7 @@ export const app = $state({
   selected: '',
   inspectorOpen: false,
   detail: null,
-  price: {message: '', success: false, busy: false},
+  price: {message: '', models: 0, success: false, busy: false},
   settings: {
     open: false,
     loading: false,
@@ -71,7 +71,7 @@ function tick() {
 setInterval(tick, 200);
 
 export function setStatus(value, triggerPoll = true) {
-  app.currentStatus = statuses[value] ? value : 'all';
+  app.currentStatus = statusTabs.includes(value) || moreStatuses.has(value) ? value : 'all';
   app.offset = 0;
   resetListScroll = true;
   if (triggerPoll) schedule(true);
@@ -191,7 +191,7 @@ function render(data) {
     document.querySelector('.scroll')?.scrollTo(0, 0);
   }
   received = performance.now();
-  app.warning = data.dropped ? `观测容量已达上限，累计丢弃 ${number(data.dropped)} 次事件。` : '';
+  app.warning = data.dropped ? 'dropped' : '';
   tick();
 }
 
@@ -235,18 +235,18 @@ export async function clearRecords() {
     app.warning = '';
     app.snapshot = {server_time_ms: app.snapshot.server_time_ms, active_count: 0, total: 0, dropped: 0, items: []};
     document.getElementById('clear-dialog').close();
-    showToast('已清空全部记录');
+    showToast('cleared');
   } catch (error) {
     if (version !== generation) return;
     if (error === 401 || error === 403) {
       viewer = '';
-      lock('认证失败或已失效，请重新输入管理密钥。');
+      lock('authFailed');
     } else if (error === 410) {
       viewer = '';
       resetDirectory();
-      app.clearError = '监听已过期，未清空记录。请重新查看列表后再试。';
+      app.clearError = 'clearExpired';
     } else {
-      app.clearError = '未能确认清空结果，请刷新列表后再试。';
+      app.clearError = 'clearFailed';
     }
   } finally {
     clearTimeout(timeout);
@@ -267,9 +267,10 @@ function priceBusy(busy) {
   app.price.busy = busy;
 }
 
-function priceMessage(message, success = false) {
+function priceMessage(message, success = false, models = 0) {
   clearTimeout(priceTimer);
   app.price.message = message;
+  app.price.models = models;
   app.price.success = success;
   if (message) priceTimer = setTimeout(() => priceMessage(''), 6000);
 }
@@ -284,19 +285,19 @@ export async function updatePrices() {
   try {
     const {models} = await api('prices', {}, {method: 'POST', signal: current.signal});
     if (priceController !== current) return;
-    if (!Number.isSafeInteger(models) || models <= 0) throw new Error('无效价表');
-    priceMessage(`已更新并保存 ${number(models)} 个模型的价格，仅用于后续用量。`, true);
+    if (!Number.isSafeInteger(models) || models <= 0) throw new Error('Invalid price list');
+    priceMessage('pricesUpdated', true, models);
   } catch (error) {
     if (priceController !== current) return;
     if (error === 401 || error === 403) {
       viewer = '';
-      lock('认证失败或已失效，请重新输入管理密钥。');
+      lock('authFailed');
     } else if (error === 409) {
-      priceMessage('价格正在更新或设置已更改，请稍后重试。');
+      priceMessage('priceConflict');
     } else if (error === 500) {
-      priceMessage('价表保存失败，仍使用原价表。请检查 CPA 设置目录的写入权限和可用空间。');
+      priceMessage('priceSaveFailed');
     } else {
-      priceMessage(error === 502 ? '更新失败，仍使用原价表。请检查 CPA 能否访问 Models.dev。' : '未能确认更新结果，请稍后重试。');
+      priceMessage(error === 502 ? 'priceFetchFailed' : 'priceUnknown');
     }
   } finally {
     clearTimeout(timeout);
@@ -315,7 +316,7 @@ function resetPricing() {
 }
 
 function onSettingsAuthError() {
-  lock('认证失败或已失效，请重新输入管理密钥。');
+  lock('authFailed');
 }
 
 export function closeSettings(restoreFocus = true) {
@@ -346,10 +347,10 @@ export async function openSettings() {
     const models = Array.isArray(data?.cloud_models) ? data.cloud_models.filter(m => typeof m === 'string') : [];
     app.settings.cloudModels = models;
     app.settings.hint = models.length
-      ? '计价模型可从 Models.dev 列表选择，也可以手动输入。'
-      : '可手动输入计价模型，或先在工具栏点击「更新价格」获取列表。';
+      ? 'aliasHint'
+      : 'manualAliasHint';
     if (data?.migration_pending) {
-      app.settings.hint = '旧版别名尚未迁移。请检查设置目录的写入权限并重新保存。';
+      app.settings.hint = 'migrationPending';
     }
     const aliases = data?.price_aliases && typeof data.price_aliases === 'object' ? data.price_aliases : {};
     const entries = Object.entries(aliases);
@@ -403,13 +404,13 @@ function collectAliases() {
     const source = row.source.trim();
     const target = row.target.trim();
     if (!source && !target) continue;
-    if (!source) return {error: '请填写原模型。', field: `source-${i}`};
-    if (!target) return {error: '请填写计价模型。', field: `target-${i}`};
-    if (source === target) return {error: '计价模型不能与原模型相同。', field: `target-${i}`};
-    if (Object.hasOwn(aliases, source)) return {error: '该原模型已配置，请勿重复添加。', field: `source-${i}`};
+    if (!source) return {error: 'missingSource', field: `source-${i}`};
+    if (!target) return {error: 'missingTarget', field: `target-${i}`};
+    if (source === target) return {error: 'sameModel', field: `target-${i}`};
+    if (Object.hasOwn(aliases, source)) return {error: 'duplicateSource', field: `source-${i}`};
     aliases[source] = target;
   }
-  if (Object.keys(aliases).length > 256) return {error: '计费别名最多 256 条。'};
+  if (Object.keys(aliases).length > 256) return {error: 'tooManyAliases'};
   return {aliases};
 }
 
@@ -436,7 +437,7 @@ export async function saveSettings() {
     });
     if (settingsController !== current) return;
     closeSettings();
-    priceMessage('计费别名已保存，仅用于之后收到的用量。', true);
+    priceMessage('aliasesSaved', true);
   } catch (error) {
     if (settingsController !== current) return;
     app.settings.saving = false;
@@ -444,11 +445,11 @@ export async function saveSettings() {
       closeSettings(false);
       onSettingsAuthError();
     } else if (error === 400) {
-      app.settings.status = '设置无效：请检查模型名、重复项或循环别名。';
+      app.settings.status = 'invalidSettings';
     } else if (error === 500) {
-      app.settings.status = '保存失败：请检查 CPA 是否有权限写入设置文件。';
+      app.settings.status = 'settingsWriteFailed';
     } else {
-      app.settings.status = '保存失败，请稍后重试。';
+      app.settings.status = 'saveFailed';
     }
   }
 }
@@ -488,10 +489,10 @@ function clearPage(message = '') {
   app.formBusy = false;
   app.restoreVisible = false;
   app.retryVisible = false;
-  app.restoreStatus = '正在自动连接…';
   app.storageWarning = false;
   app.rememberChecked = false;
   app.hint = message;
+  app.forgetFailed = false;
   app.keyInput = '';
   app.query = '';
   setStatus('all', false);
@@ -499,14 +500,16 @@ function clearPage(message = '') {
 }
 
 export function lock(message = '') {
+  let forgetFailed = false;
   if (app.remembered) {
     try {
       if (localStorage.getItem(storageKey) === app.key) localStorage.removeItem(storageKey);
     } catch {
-      message += '无法清除已保存的密钥，请在浏览器中清除此网站的数据。';
+      forgetFailed = true;
     }
   }
   clearPage(message);
+  app.forgetFailed = forgetFailed;
 }
 
 export function restoreKey() {
@@ -523,20 +526,21 @@ export function restoreKey() {
   app.remembered = true;
   app.formVisible = false;
   app.restoreVisible = true;
-  app.restoreStatus = '正在自动连接…';
   app.retryVisible = false;
   schedule(true);
 }
 
 export function submitAuth() {
+  app.forgetFailed = false;
   if (!window.isSecureContext) {
-    clearPage('请通过 HTTPS 或本机回环地址访问。');
+    clearPage('secureContext');
     return;
   }
   app.key = app.keyInput.trim();
   app.keyInput = '';
   if (!app.key) {
-    app.hint = '请输入管理密钥。';
+    app.hint = 'keyRequired';
+    focusAfterRender('#key');
     return;
   }
   app.formBusy = true;
@@ -584,7 +588,6 @@ async function poll(heartbeat) {
   const firstRead = !app.snapshot;
   const joining = !viewer;
   if (app.remembered && firstRead) {
-    app.restoreStatus = '正在自动连接…';
     app.retryVisible = false;
   }
   let readingDetail = false;
@@ -596,8 +599,8 @@ async function poll(heartbeat) {
   const unsafeSearch = search && (search === app.key || /@|:\/\/|sk-|bearer|secret|github_pat_|[a-z0-9]{32,}/i.test(search));
   try {
     if (unsafeSearch) {
-      app.warning = '请使用模型、供应商、账号索引或 IP 搜索，不要输入邮箱或密钥。';
-      if (app.selected) app.detail = {kind: 'error', message: '请先清除无效的搜索词，再查看详情。', retry: false};
+      app.warning = 'unsafeSearch';
+      if (app.selected) app.detail = {kind: 'error', message: 'invalidSearch', retry: false};
     }
     if (joining || heartbeat || unsafeSearch) {
       if (joining) viewer = crypto.randomUUID().replaceAll('-', '');
@@ -613,7 +616,7 @@ async function poll(heartbeat) {
     }
     const data = await api('requests', params, {signal});
     if (version !== generation) return;
-    if (!Array.isArray(data?.items)) throw new Error('列表响应无效');
+    if (!Array.isArray(data?.items)) throw new Error('Invalid request list');
     if (app.offset && app.offset >= data.total) {
       app.offset = 0;
       resetListScroll = true;
@@ -634,7 +637,7 @@ async function poll(heartbeat) {
     if (version !== generation) return;
     if (error === 401 || error === 403) {
       viewer = '';
-      lock('认证失败或已失效，请重新输入管理密钥。');
+      lock('authFailed');
       return;
     }
     if (error === 410 && !joining && !readingDetail && app.snapshot) {
@@ -646,23 +649,22 @@ async function poll(heartbeat) {
     if (!app.snapshot) {
       leave();
       if (app.remembered) {
-        app.restoreStatus = '自动连接失败，请检查网络或管理接口后重试。';
         app.retryVisible = true;
       } else {
-        clearPage('读取失败，请检查管理接口后重试。');
+        clearPage('readFailed');
       }
       return;
     }
     if (readingDetail && error === 404) {
-      app.detail = {kind: 'error', message: '这条请求记录已过期。', retry: false};
+      app.detail = {kind: 'error', message: 'expired', retry: false};
       app.detailWarning = '';
       app.selected = '';
     } else {
-      if (!readingDetail) app.warning = '读取失败，当前显示的快照可能已过期。';
+      if (!readingDetail) app.warning = 'staleList';
       if (app.selected && app.detail?.kind === 'ready') {
-        app.detailWarning = '刷新失败，当前显示上一次读取的详情。';
+        app.detailWarning = 'staleDetail';
       } else if (app.selected && !unsafeSearch) {
-        app.detail = {kind: 'error', message: '未能读取请求详情，请检查连接后重试。', retry: true};
+        app.detail = {kind: 'error', message: 'detailFailed', retry: true};
       }
     }
   } finally {
@@ -678,16 +680,12 @@ export function handleVisibilityChange() {
 export function handleStorage(event) {
   if (app.remembered && event.storageArea === localStorage &&
       (event.key === null || (event.key === storageKey && event.newValue !== app.key))) {
-    clearPage('已保存的密钥已在其他页面更改或清除，请重新连接。');
+    clearPage('keyChanged');
   }
 }
 
 export function handlePageHide() {
   clearPage();
-}
-
-export function handlePageShow(event) {
-  if (event.persisted) restoreKey();
 }
 
 export function handleKeydown(event) {

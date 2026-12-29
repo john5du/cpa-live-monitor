@@ -1,5 +1,5 @@
 <script>
-  import {duration} from '../lib/format.js';
+  import {duration} from '../lib/i18n.svelte.js';
   import {clock} from '../lib/clock.svelte.js';
 
   let {active = false, startedMs, durationMs} = $props();

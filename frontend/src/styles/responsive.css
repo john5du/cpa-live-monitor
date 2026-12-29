@@ -15,6 +15,9 @@
     grid-template-columns: 76px minmax(0, 1fr);
     gap: var(--space-xs);
   }
+  :lang(en) dl.kv-list > div {
+    grid-template-columns: 102px minmax(0, 1fr);
+  }
   dl.metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -127,8 +130,7 @@
 
 @media (520px < width <= 640px) {
   #reload span, #toggle span {
-    position: absolute;
-    clip-path: inset(50%);
+    display: none;
   }
   .toolbar #reload, .toolbar #toggle {
     width: var(--control-height);
@@ -137,6 +139,11 @@
 }
 
 @media (max-width: 520px) {
+  main > header > .actions {
+    container: header-actions / inline-size;
+    flex: 1;
+    justify-content: flex-end;
+  }
   .toolbar {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
@@ -187,7 +194,25 @@
   }
 }
 
+/* 按计数和菜单占用后的剩余宽度决定是否显示刷新时间。 */
+@container header-actions (width < 190px) {
+  .actions:has(.language-menu) .fresh {
+    display: none;
+  }
+}
+@container header-actions (width < 142px) {
+  .fresh {
+    display: none;
+  }
+}
+
 @media (max-width: 365px) {
+  main > header, main > header .actions, .brand {
+    gap: var(--space-3xs);
+  }
+  #active {
+    padding-inline: var(--space-2xs);
+  }
   #clear-records span {
     display: none;
   }
@@ -218,6 +243,72 @@
   .kbd {
     display: none;
   }
+}
+
+/* 英文按钮较长，先收起文字，保留图标、提示与无障碍名称。 */
+@media (960px < width <= 1080px) {
+  :lang(en) #reset-filters span {
+    display: none;
+  }
+  :lang(en) .status-tab {
+    padding-inline: 6px;
+  }
+  :lang(en) .toolbar .actions {
+    gap: var(--space-2xs);
+  }
+  :lang(en) .toolbar :is(#toggle, #reload) {
+    padding-inline: var(--space-xs);
+  }
+}
+
+@media (640px < width <= 760px), (960px < width <= 1000px) {
+  :lang(en) #reload span, :lang(en) #toggle span {
+    display: none;
+  }
+  :lang(en) .toolbar #reload, :lang(en) .toolbar #toggle {
+    width: var(--control-height);
+    padding: 0;
+  }
+}
+
+@media (520px < width <= 610px) {
+  :lang(en) #update-prices span {
+    display: none;
+  }
+  :lang(en) #update-prices {
+    width: var(--control-height);
+    padding: 0;
+  }
+  :lang(en) .status-tab {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 410px) {
+  :lang(en) main > header {
+    padding-inline: var(--space-xs);
+  }
+  :lang(en) h1 {
+    font-size: var(--text-lg);
+  }
+}
+
+@media (max-width: 380px) {
+  :lang(en) .toolbar #reload span {
+    display: none;
+  }
+  :lang(en) .toolbar #reload {
+    width: var(--control-height);
+    padding: 0;
+  }
+}
+
+/* 英文详情标题与位置指示共用一行，在嵌入模式下为面板的悬浮按钮留出空间。 */
+:lang(en) .detail-header-title {
+  gap: var(--space-2xs);
+}
+:lang(en) .detail-position {
+  padding-inline: var(--space-2xs);
 }
 
 /* ── CPA 悬浮按钮避让（iframe 嵌入模式） ── */
@@ -392,9 +483,8 @@
     justify-content: flex-start;
     flex-wrap: wrap;
   }
-  .no-usage::before { content: "Token / 缓存 "; }
-  td:nth-child(8)::before { content: "生成速度"; }
-  td:nth-child(9)::before { content: "预估成本"; }
+  .no-usage::before { content: attr(data-label) " "; }
+  td[data-label]::before { content: attr(data-label); }
 }
 
 @media (max-width: 540px) {

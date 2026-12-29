@@ -25,6 +25,11 @@ test('耗时与偏移', () => {
   assert.equal(duration(999), '999 ms');
   assert.equal(duration(1000), '1.00 s');
   assert.equal(duration(61234), '1 分 1 秒');
+  assert.equal(duration(59999, 'en'), '60.00 s');
+  assert.equal(duration(60000, 'en'), '1 min 0 s');
+  assert.equal(duration(121234, 'en'), '2 min 1 s');
+  assert.equal(duration(null, 'en'), '—');
+  assert.equal(time(new Date(2026, 0, 2, 0, 1, 2)), '00:01:02');
   assert.equal(offsetLabel(-1), '');
   assert.equal(offsetLabel(250), '+250 ms');
   assert.equal(offsetLabel(1250), '+1.25 s');

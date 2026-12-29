@@ -21,6 +21,8 @@
 
 后续界面调整或重构须保持以下布局原则，避免破坏列表扫描密度与交互预期：
 
+- [界面语言](../frontend/src/lib/i18n.svelte.js)在同源嵌入时跟随父页 `<html lang>`，不重复显示语言菜单。独立打开或无法读取父页语言时，依次使用插件手动选择、[面板偏好](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/blob/main/src/utils/language.ts)和浏览器首选语言。只读面板的 `cli-proxy-language`，手动选择写入 `cpa-live-monitor.language`，恢复跟随时删除该项。存储不可用时仍可在当前页面切换。
+- 界面消息放在[中英文词表](../frontend/src/lib/locales/)，异步提示保留消息键与参数，渲染时翻译。请求状态、筛选值和模型名等接口数据保持原样。宿主侧栏直接显示插件注册的固定菜单名「实时请求」。
 - **右侧弹出详情抽屉**：所有视口宽度（包括宽屏桌面与窄屏移动端）下，请求详情均采用从右侧弹出、覆盖在列表之上的固定抽屉（`position: fixed` + 半透明遮罩），不得改为与列表并排停靠分栏或行内展开，确保打开详情时不挤压表格列宽、不改变列表滚动位置。点击遮罩、关闭按钮或按 `Esc` 可关闭，支持 `↑`/`↓`（`j`/`k`）切换相邻记录。在 CPA iframe 嵌入模式下，抽屉头部须避让宿主顶部与右上角悬浮控件。
 - **独立生成速度列与一致行高**：桌面宽屏列表按「时间、模型、供应商 / 账号、访问 IP、状态、延迟、Token / 缓存、生成速度、预估成本」分列展示；生成速度单独成列，仅展示速率数值与单位（如 `61 tok/s`，不加「速」字前缀），无有效数据时显示 `—`。`Token / 缓存` 单元格控制在两行内，表格行设置统一基础行高（56px），使进行中与已结束记录高度一致，不因指标补齐导致行高跳动；超长账号仍允许自然换行而不截断。
 - **模型厂商图标**：列表模型列与详情标题在模型名前展示本地内联 SVG 单色图标（符号表在 [ModelIconSprite.svelte](../frontend/src/components/ModelIconSprite.svelte)，映射在 [model-icon.js](../frontend/src/lib/model-icon.js)）。图标只从固定白名单 symbol 中引用（模型名为 `requested_model` 非空时展示），按模型名分段前缀优先匹配，识别不了再按 `provider` 精确别名兜底，最后用通用星形图标；不加载外部图片。图标与模型名包在同一弹性容器内，徽标换行时图标不单独成行，不改变 56px 基础行高和点击模型名复制行为。
@@ -66,8 +68,8 @@ git diff --cached --check
 每个脚本分别用全新的 Playwright CLI 会话，在 `127.0.0.1` 上打开隔离实例的 `/v0/resource/plugins/live-monitor/open` 后运行。脚本会拦截管理请求并返回合成数据，不要使用已登录的浏览器会话。
 
 ```sh
-playwright-cli run-code "$(cat integration/browser.js)"   # 认证、记住密钥、心跳和重新加入、列表交互、清空记录、手动更新价格
-playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板嵌入、重新进入、跨页锁定
+playwright-cli run-code "$(cat integration/browser.js)"   # 独立页语言选择、认证、心跳和重新加入、列表交互、清空记录、手动更新价格
+playwright-cli run-code "$(cat integration/embedded.js)"  # 模拟面板语言联动、中英文布局、重新进入、跨页锁定
 ```
 
 ### 验证范围

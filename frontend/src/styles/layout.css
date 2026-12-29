@@ -474,3 +474,41 @@ main:has(#auth:not([hidden])) h1 {
   color: var(--color-success);
   border-bottom-color: var(--color-success-rule);
 }
+
+/* 独立页面的语言菜单 */
+.language-menu {
+  position: relative;
+}
+
+.language-options {
+  position: absolute;
+  top: calc(100% + var(--space-2xs));
+  right: 0;
+  z-index: var(--z-dropdown);
+  min-width: 152px;
+  padding: var(--space-2xs);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-input);
+  background: var(--color-paper-key);
+  box-shadow: var(--shadow-card);
+}
+
+.language-options button {
+  width: 100%;
+  justify-content: space-between;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.language-options [aria-checked="true"] {
+  color: var(--color-accent);
+  background: var(--color-accent-wash);
+  font-weight: 600;
+}
+
+.language-options [role="menuitem"] {
+  margin-top: var(--space-2xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+}
