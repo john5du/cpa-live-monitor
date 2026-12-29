@@ -6,6 +6,7 @@
   import SvgBar from './SvgBar.svelte';
   import Duration from './Duration.svelte';
   import KvRow from './KvRow.svelte';
+  import ModelIcon from './ModelIcon.svelte';
 
   let {detail, accounts, hosts} = $props();
   let d = $derived(detail);
@@ -137,7 +138,10 @@
     <span class="detail-time mono">{time(d.started_ms)}</span>
   </div>
   <div class="detail-model">
-    <h2 class="mono detail-model-name">{modelHeading}</h2>
+    <div class="detail-model-title">
+      {#if d.requested_model}<ModelIcon model={d.requested_model} provider={d.provider || info?.provider} />{/if}
+      <h2 class="mono detail-model-name">{modelHeading}</h2>
+    </div>
     {#if eff}<EffortBadge level={eff} />{/if}
     <FastBadge item={d} />
   </div>

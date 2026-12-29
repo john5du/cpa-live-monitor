@@ -23,6 +23,7 @@
 
 - **右侧弹出详情抽屉**：所有视口宽度（包括宽屏桌面与窄屏移动端）下，请求详情均采用从右侧弹出、覆盖在列表之上的固定抽屉（`position: fixed` + 半透明遮罩），不得改为与列表并排停靠分栏或行内展开，确保打开详情时不挤压表格列宽、不改变列表滚动位置。点击遮罩、关闭按钮或按 `Esc` 可关闭，支持 `↑`/`↓`（`j`/`k`）切换相邻记录。在 CPA iframe 嵌入模式下，抽屉头部须避让宿主顶部与右上角悬浮控件。
 - **独立生成速度列与一致行高**：桌面宽屏列表按「时间、模型、供应商 / 账号、访问 IP、状态、延迟、Token / 缓存、生成速度、预估成本」分列展示；生成速度单独成列，仅展示速率数值与单位（如 `61 tok/s`，不加「速」字前缀），无有效数据时显示 `—`。`Token / 缓存` 单元格控制在两行内，表格行设置统一基础行高（56px），使进行中与已结束记录高度一致，不因指标补齐导致行高跳动；超长账号仍允许自然换行而不截断。
+- **模型厂商图标**：列表模型列与详情标题在模型名前展示本地内联 SVG 单色图标（符号表在 [ModelIconSprite.svelte](../frontend/src/components/ModelIconSprite.svelte)，映射在 [model-icon.js](../frontend/src/lib/model-icon.js)）。图标只从固定白名单 symbol 中引用（模型名为 `requested_model` 非空时展示），按模型名分段前缀优先匹配，识别不了再按 `provider` 精确别名兜底，最后用通用星形图标；不加载外部图片。图标与模型名包在同一弹性容器内，徽标换行时图标不单独成行，不改变 56px 基础行高和点击模型名复制行为。
 
 ## 缓存与费用口径
 
@@ -56,7 +57,7 @@ git diff --cached --check
 | `make package-linux-amd64`、`make package-linux-arm64` | 重新构建并[打包](../scripts/package.sh)，生成带架构名的 ZIP、`.zip.sha256` 和单架构 `checksums.txt`。`make package` 仍默认打包 amd64。 |
 | `make integration-linux-amd64`、`make integration-linux-arm64` | 仅在对应架构的原生 Linux 上运行。打包后从 SDK 所在模块构建 CPA，提取并比对包内动态库，再由临时 CPA 实例加载测试。首次构建需下载宿主依赖。 |
 
-两个架构共用本地 `dist/live-monitor.so` 和 `dist/checksums.txt`，并行构建请使用独立工作目录。打包会检查动态库的目标架构，附上 Go 工具链、所链接依赖和 Svelte 的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。
+两个架构共用本地 `dist/live-monitor.so` 和 `dist/checksums.txt`，并行构建请使用独立工作目录。打包会检查动态库的目标架构，附上 Go 工具链、所链接依赖、Svelte 和模型图标的许可文件。`docs/install.md` 会作为 `INSTALL.md` 随包分发，须能独立阅读。
 
 已有同平台的宿主和动态库时，可直接运行 `CPA_BIN=/绝对路径/宿主 CPA_PLUGIN=/绝对路径/live-monitor.so make integration`。[宿主测试](../integration/host_test.go)使用本地模拟上游，检查路由鉴权、按需监听、多页面共享与清空、请求透传、缓存率与自定义单价、并发与取消、失败切换、SSE、WebSocket 多轮及插件启停和卸载。
 

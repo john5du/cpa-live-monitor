@@ -40,6 +40,7 @@ if [[ ! -f "$svelte_license" ]]; then
   exit 1
 fi
 cp "$svelte_license" "$stage/licenses/npm_svelte-LICENSE"
+cp "frontend/src/assets/model-icons/LICENSE" "$stage/licenses/model-icons-LICENSE"
 while read -r module; do
   dir=$(go list -m -f '{{.Dir}}' "$module")
   prefix="$stage/licenses/${module//\//_}"

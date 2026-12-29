@@ -3,6 +3,7 @@
   import StatusPill from './StatusPill.svelte';
   import EffortBadge from './EffortBadge.svelte';
   import FastBadge from './FastBadge.svelte';
+  import ModelIcon from './ModelIcon.svelte';
   import ModelCopy from './ModelCopy.svelte';
   import SvgBar from './SvgBar.svelte';
   import Duration from './Duration.svelte';
@@ -52,7 +53,9 @@
   <td title={new Date(item.started_ms).toLocaleString('zh-CN')}>{time(item.started_ms)}</td>
   <td title={modelTitle}>
     <div class="model-head">
-      {#if item.requested_model}<ModelCopy model={item.requested_model} />{:else}<span class="empty-val">{emptyMark}</span>{/if}
+      {#if item.requested_model}
+        <span class="model-name"><ModelIcon model={item.requested_model} {provider} /><ModelCopy model={item.requested_model} /></span>
+      {:else}<span class="empty-val">{emptyMark}</span>{/if}
       {#if eff}<EffortBadge level={eff} />{/if}
       <FastBadge {item} />
     </div>

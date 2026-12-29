@@ -169,6 +169,20 @@
   min-width: 0;
 }
 
+.detail-model-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.detail-model-title svg.model-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--color-ink);
+}
+
 .detail-hero h2,
 .detail-model-name {
   font-size: var(--text-lg);
