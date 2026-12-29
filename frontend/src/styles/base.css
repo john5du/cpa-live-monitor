@@ -175,7 +175,6 @@ svg {
   line-height: 1.4;
   overflow-wrap: anywhere;
   pointer-events: none;
-  animation: fade-in var(--dur-micro) var(--ease-out);
 }
 
 small, p, footer, #empty, .sub {
@@ -194,6 +193,7 @@ small, p, footer, #empty, .sub {
   font-variant-numeric: tabular-nums;
   color: var(--color-muted);
   white-space: nowrap;
+  transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
 }
 
 .fresh[data-state="live"] {

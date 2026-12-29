@@ -4,7 +4,6 @@
   inset: 0;
   z-index: var(--z-modal);
   background: var(--color-scrim);
-  animation: fade-in var(--dur-micro) var(--ease-out);
 }
 
 .settings-panel {
@@ -23,7 +22,6 @@
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-drawer);
-  animation: settings-in var(--dur-short) var(--ease-out);
 }
 
 @supports (corner-shape: bevel) {

@@ -5,7 +5,6 @@
   inset: 0;
   z-index: var(--z-sticky-nav);
   background: var(--color-scrim);
-  animation: fade-in var(--dur-short) var(--ease-out);
 }
 
 .inspector {
@@ -23,7 +22,6 @@
   box-shadow: var(--shadow-drawer);
   background: var(--color-paper);
   color: var(--color-ink);
-  animation: sheet-slide-in var(--dur-short) var(--ease-out);
 }
 
 .inspector > header {

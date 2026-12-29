@@ -113,27 +113,34 @@ export function openDetail(id, opener) {
   if (moveFocus) focusAfterRender('#dismiss');
   accountsAt = -Infinity; // 新打开的详情可能包含列表里看不到的重试账号。
   app.detailWarning = '';
-  app.detail = {kind: 'loading'};
+  // 列表行包含同一请求的摘要，先用它切换内容，避免快速翻看时闪过整页骨架。
+  app.detail = {kind: 'loading', data: app.snapshot?.items.find(row => row.id === id)};
   const el = document.getElementById('detail');
   if (el) el.scrollTop = 0;
   schedule(true);
 }
 
-export function closeInspector(keepPoll = true) {
+export async function closeInspector(keepPoll = true) {
   const wasOpen = app.inspectorOpen;
   const row = detailOpener;
   detailOpener = null;
   app.inspectorOpen = false;
   app.selected = '';
-  app.detail = null;
   app.detailWarning = '';
-  if (wasOpen && keepPoll) {
-    nextTick().then(() => {
-      const target = row?.isConnected ? row : document.getElementById('query');
-      target?.focus({preventScroll: true});
-    });
-    schedule();
+  if (!wasOpen || !keepPoll) {
+    app.detail = null;
+    return;
   }
+  schedule();
+  // 先归还焦点，再等退场结束清空内容。快速重开时保留新的详情。
+  const closingDetail = app.detail;
+  await nextTick();
+  if (app.inspectorOpen || !app.snapshot) return;
+  const target = row?.isConnected ? row : document.getElementById('query');
+  target?.focus({preventScroll: true});
+  const panel = document.getElementById('inspector');
+  await Promise.allSettled(panel.getAnimations().map(animation => animation.finished));
+  if (app.detail === closingDetail) app.detail = null;
 }
 
 export function stepDetail(delta) {
@@ -170,6 +177,14 @@ function render(data) {
     delete data.hosts;
   }
   if (refreshHosts) app.hosts = {...app.hosts, ...hostUpdates};
+  // 只比较同一筛选下的首页。置顶请求结束时可能换位，不能靠 DOM 插入判断新请求。
+  if (app.snapshot && !resetListScroll && app.offset === 0) {
+    const previous = new Map(app.snapshot.items.map(row => [row.id, row.status]));
+    for (const row of data.items) {
+      if (!previous.has(row.id)) row.arriving = true;
+      else if (previous.get(row.id) === 'active' && row.status !== 'active') row.justEnded = true;
+    }
+  }
   app.snapshot = data;
   if (resetListScroll) {
     resetListScroll = false;

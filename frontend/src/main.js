@@ -3,6 +3,7 @@ import './styles/layout.css';
 import './styles/log.css';
 import './styles/detail.css';
 import './styles/settings.css';
+import './styles/motion.css';
 import './styles/responsive.css';
 import {mount} from 'svelte';
 import App from './App.svelte';

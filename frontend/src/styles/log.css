@@ -113,7 +113,13 @@ td .row-open svg {
 tbody tr {
   height: 56px;
   cursor: pointer;
-  transition: background-color var(--dur-micro) var(--ease-out);
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out);
+}
+
+.status-pill, .dur-val {
+  transition: color var(--dur-short) var(--ease-out);
 }
 
 @media (hover: hover) {

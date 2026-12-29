@@ -14,7 +14,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 <div id="settings-backdrop" class="settings-backdrop" role="presentation" hidden={!app.settings.open} onclick={() => closeSettings()}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-<section id="settings" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden={!app.settings.open} onkeydown={onKeydown}>
+<section id="settings" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden={!app.settings.open} inert={!app.settings.open} onkeydown={onKeydown}>
   <header class="settings-header">
     <h2 id="settings-title">设置</h2>
     <button id="settings-close" class="icon-btn" type="button" title="关闭设置 (Esc)" aria-label="关闭设置" onclick={() => closeSettings()}><svg aria-hidden="true"><use href="#close"/></svg></button>

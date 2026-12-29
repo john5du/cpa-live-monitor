@@ -13,7 +13,13 @@
   let m = $derived(item.metrics);
   let eff = $derived(m?.effort || item.effort);
   let isActive = $derived(item.status === 'active');
-  let rowClass = $derived(item.status === 'active' ? 'live' : item.status === 'failed' ? 'is-failed' : item.status === 'rejected' ? 'is-rejected' : '');
+  let rowClass = $derived([
+    isActive && 'live',
+    item.status === 'failed' && 'is-failed',
+    item.status === 'rejected' && 'is-rejected',
+    item.arriving && 'arriving',
+    item.justEnded && 'just-ended'
+  ]);
   let rewritten = $derived(item.model && item.model !== item.requested_model ? `→ ${item.model}` : '');
   let modelTitle = $derived([item.requested_model, eff ? `思考强度: ${eff}` : '', rewritten].filter(Boolean).join(' '));
 

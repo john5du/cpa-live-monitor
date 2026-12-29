@@ -8,7 +8,7 @@
   import KvRow from './KvRow.svelte';
   import ModelIcon from './ModelIcon.svelte';
 
-  let {detail, accounts, hosts} = $props();
+  let {detail, accounts, hosts, loading} = $props();
   let d = $derived(detail);
   let m = $derived(d.metrics);
   let cost = $derived(m?.cost_usd);
@@ -234,53 +234,57 @@
           <KvRow label="输出" value={money(cost.output)} mono dot="dot-output" />
         </dl>
       </div>
-      <p class="timeline-foot">{costCopy}</p>
+      {#if !loading}<p class="timeline-foot">{costCopy}</p>{/if}
     {:else}
       <p class="timeline-foot">缺少适用的模型单价或可核算的文本用量。</p>
     {/if}
   </section>
 {/if}
 
-<section class="detail-section">
-  <h3>事件时间线</h3>
-  {#if ruler}
-    <div class="attempt-ruler">
-      <svg class="attempt-ruler-svg" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="4" y1="12" x2="296" y2="12" class="ruler-axis" />
-        <line x1="4" y1="6" x2="4" y2="18" class="ruler-axis" />
-        <line x1="150" y1="8" x2="150" y2="16" class="ruler-axis" />
-        <line x1="296" y1="6" x2="296" y2="18" class="ruler-axis" />
-        {#each ruler.ticks as tick (tick.key)}
-          <line x1={tick.x} y1={tick.tall ? 3 : 6} x2={tick.x} y2={tick.tall ? 21 : 18} class={`ruler-tick ${tick.cls}`} />
-        {/each}
-      </svg>
-      <div class="attempt-ruler-scale mono">
-        <span>0 ms</span>
-        <span>{ruler.midLabel}</span>
-        <span>{ruler.spanLabel}</span>
+{#if loading}
+  <p class="notice" role="status">正在读取事件时间线…</p>
+{:else}
+  <section class="detail-section">
+    <h3>事件时间线</h3>
+    {#if ruler}
+      <div class="attempt-ruler">
+        <svg class="attempt-ruler-svg" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="4" y1="12" x2="296" y2="12" class="ruler-axis" />
+          <line x1="4" y1="6" x2="4" y2="18" class="ruler-axis" />
+          <line x1="150" y1="8" x2="150" y2="16" class="ruler-axis" />
+          <line x1="296" y1="6" x2="296" y2="18" class="ruler-axis" />
+          {#each ruler.ticks as tick (tick.key)}
+            <line x1={tick.x} y1={tick.tall ? 3 : 6} x2={tick.x} y2={tick.tall ? 21 : 18} class={`ruler-tick ${tick.cls}`} />
+          {/each}
+        </svg>
+        <div class="attempt-ruler-scale mono">
+          <span>0 ms</span>
+          <span>{ruler.midLabel}</span>
+          <span>{ruler.spanLabel}</span>
+        </div>
       </div>
-    </div>
-  {/if}
-  <div class="detail-group timeline-box">
-    <ol class="timeline">
-      {#each events as ev}
-        <li class={ev.cls}>
-          <div class="ev-head">
-            <time>{time(ev.at)}</time>
-            <strong>{ev.title}</strong>
-            {#if ev.cls !== 'ev-start' && ev.at != null && d.started_ms != null && ev.at >= d.started_ms}
-              <span class="ev-offset">{offsetLabel(ev.at - d.started_ms)}</span>
-            {/if}
-          </div>
-          {#if ev.note}<p class="ev-note">{ev.note}</p>{/if}
-          {#if ev.chips}
-            <div class="ev-meta">
-              {#each ev.chips as chip}<span class="ev-chip"><span class="ev-chip-label">{chip.label}</span> <span class="ev-chip-val">{chip.val}</span></span>{/each}
+    {/if}
+    <div class="detail-group timeline-box">
+      <ol class="timeline">
+        {#each events as ev}
+          <li class={ev.cls}>
+            <div class="ev-head">
+              <time>{time(ev.at)}</time>
+              <strong>{ev.title}</strong>
+              {#if ev.cls !== 'ev-start' && ev.at != null && d.started_ms != null && ev.at >= d.started_ms}
+                <span class="ev-offset">{offsetLabel(ev.at - d.started_ms)}</span>
+              {/if}
             </div>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-  </div>
-  <p class="timeline-foot">选择记录不一定代表已发送上游请求。</p>
-</section>
+            {#if ev.note}<p class="ev-note">{ev.note}</p>{/if}
+            {#if ev.chips}
+              <div class="ev-meta">
+                {#each ev.chips as chip}<span class="ev-chip"><span class="ev-chip-label">{chip.label}</span> <span class="ev-chip-val">{chip.val}</span></span>{/each}
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    </div>
+    <p class="timeline-foot">选择记录不一定代表已发送上游请求。</p>
+  </section>
+{/if}

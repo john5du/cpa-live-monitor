@@ -41,6 +41,7 @@ async page => {
     metrics:i ? {input:0, auth_type:'api_key', effective_service_tier:'default'} : usage
   }));
   let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0, clears = 0;
+  let pendingDetail;
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
@@ -70,6 +71,7 @@ async page => {
     }
     if (url.pathname.endsWith('/detail')) {
       if (mode === 'detail-error') return route.fulfill({status:500});
+      if (pendingDetail) await pendingDetail;
       return route.fulfill({json:rows[0]});
     }
     if (!/^[0-9a-f]{32}$/.test(viewer)) return route.fulfill({status:400});
@@ -109,6 +111,7 @@ async page => {
     await el('#key').fill(auth);
     await el('form button').click();
     await el('tbody tr').first().waitFor({timeout:4000});
+    check(!await el('tbody tr.arriving').count(), '首次加载不应把整页当成新请求');
     check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '未勾选就保存了密钥');
     const accountCells = el('tbody td:nth-child(3)');
     check(await accountCells.first().locator('.account-sub').textContent() === email &&
@@ -267,11 +270,36 @@ async page => {
     mode = '';
     await el('#detail').getByRole('button', {name:'重新读取'}).click();
     await el('#detail ol').waitFor({timeout:3000});
+    const settleInspector = () => el('#inspector').evaluate(panel =>
+      Promise.allSettled(panel.getAnimations().map(animation => animation.finished)));
+    await settleInspector();
+    await page.keyboard.press('Escape');
+    check(await focused('tbody tr:first-child') && await el('#inspector').evaluate(n => n.inert), '退场时应立即归还焦点并禁用抽屉');
+    let releaseDetail;
+    pendingDetail = new Promise(resolve => { releaseDetail = resolve; });
+    try {
+      await page.keyboard.press('Enter');
+      check(await el('#detail').getAttribute('aria-busy') === 'true' &&
+        await el('#detail .detail-model-name').textContent() === 'demo' && !await el('#detail ol').count(),
+        '等待读取详情时应显示对应行的摘要，不能提前展示时间线');
+    } finally {
+      releaseDetail();
+      pendingDetail = null;
+    }
+    await el('#detail ol').waitFor({timeout:3000});
+    await settleInspector();
+    check(await focused('#dismiss') && await el('#detail ol').isVisible(), '快速重开时上一轮退场清空了新详情');
     await page.keyboard.press('Escape');
     await el('#inspector').waitFor({state:'hidden',timeout:3000});
+    await el('#detail ol').waitFor({state:'detached',timeout:3000});
     mode = 'settings-error';
+    await page.emulateMedia({reducedMotion:'reduce'});
     await el('#open-settings').click();
     await el('.settings-error').waitFor({timeout:3000});
+    check(await el('#settings, #settings-backdrop').evaluateAll(nodes => nodes.every(node =>
+      getComputedStyle(node).transitionDuration === '0s' && getComputedStyle(node).animationName === 'none')),
+      '减少动态效果时设置与遮罩仍在播放动画');
+    await page.emulateMedia({reducedMotion:null});
     check(await el('#alias-add').isHidden() && await el('#settings-save').isDisabled(), '读取失败时不应允许编辑别名');
     mode = 'migration-error';
     await el('#settings').getByRole('button', {name:'重新读取'}).click();
@@ -305,7 +333,7 @@ async page => {
     check(clears === 1 && await el('tbody tr').count() === 2, '清空失败不应丢失列表');
     await el('#clear-dialog').getByText('返回列表').click();
     mode = '';
-    const newRow = {...rows[0], id:'after-clear'};
+    const newRow = {id:'after-clear', status:'active', requested_model:'demo', started_ms:Date.now()};
     await el('.status-tab[data-status="succeeded"]').click();
     await el('#count').filter({hasText:'共 1 条记录'}).waitFor({timeout:3000});
     await clear.click();
@@ -323,7 +351,14 @@ async page => {
     rows.push(newRow);
     await el('#reload').click();
     await el('tbody tr').first().waitFor({timeout:3000});
-    check(await clear.isEnabled() && await el('tbody tr').count() === 1, '清空后未显示新请求');
+    check(await clear.isEnabled() && await el('tbody tr').count() === 1 && await el('tr.arriving').isVisible(), '清空后未标记新请求');
+    newRow.status = 'succeeded';
+    await el('#reload').click();
+    await el('tr.just-ended .succeeded').waitFor({timeout:3000});
+    check(!await el('tr.arriving').count(), '进行中的请求结束时不应再次淡入');
+    await el('#reload').click();
+    await el('tr.just-ended').waitFor({state:'detached',timeout:3000});
+    check(!await el('tr.arriving').count(), '相同快照不应重复标记新请求');
     await clear.click();
     viewers.delete(activeViewer);
     await Promise.all([

@@ -266,7 +266,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 <div id="inspector-backdrop" class="inspector-backdrop" role="presentation" hidden={!app.inspectorOpen} onclick={() => closeInspector()}></div>
-<div id="inspector" class="inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden={!app.inspectorOpen}>
+<div id="inspector" class="inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden={!app.inspectorOpen} inert={!app.inspectorOpen}>
   <header>
     <div class="detail-header-title">
       <h2 id="detail-title">请求详情</h2>
@@ -282,8 +282,8 @@
   </header>
   {#if app.detailWarning}<p id="detail-warning" class="banner" role="status">{app.detailWarning}</p>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (抽屉内容需要支持键盘滚动) -->
-  <div id="detail" role="region" aria-label="详情内容" tabindex="0">
-    {#if app.detail?.kind === 'loading'}
+  <div id="detail" role="region" aria-label="详情内容" aria-busy={app.detail?.kind === 'loading'} tabindex="0">
+    {#if app.detail?.kind === 'loading' && !app.detail.data}
       <div class="detail-skeleton" aria-busy="true">
         <span class="visually-hidden" role="status">正在读取详情…</span>
         <span class="skel-line skel-line--sm" aria-hidden="true"></span>
@@ -301,8 +301,12 @@
           <button class="btn-secondary" type="button" onclick={() => closeInspector()}>返回列表</button>
         {/if}
       </div>
-    {:else if app.detail?.kind === 'ready'}
-      <Detail detail={app.detail.data} accounts={app.accounts} hosts={app.hosts} />
+    {:else if app.detail?.data}
+      {#key app.detail.data.id}
+        <div class="detail-record">
+          <Detail detail={app.detail.data} loading={app.detail.kind === 'loading'} accounts={app.accounts} hosts={app.hosts} />
+        </div>
+      {/key}
     {/if}
   </div>
 </div>

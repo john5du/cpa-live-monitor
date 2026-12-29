@@ -1,0 +1,93 @@
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; translate: 0 var(--space-2xs); }
+}
+
+.toast, #empty, .banner {
+  animation: rise-in var(--dur-short) var(--ease-out);
+}
+
+@keyframes reveal {
+  from { opacity: 0.6; }
+}
+
+tr.arriving {
+  animation: reveal var(--dur-short) var(--ease-out);
+}
+
+/* 置顶行移动后浏览器可能丢失过渡起点，补上进行中的颜色。 */
+@starting-style {
+  tr.just-ended :is(.status-pill, .dur-val) {
+    color: var(--color-accent);
+  }
+}
+
+/* 按请求 ID 复用内容，补齐时间线和轮询同一条详情时不重播。 */
+.detail-record {
+  animation: reveal var(--dur-micro) var(--ease-out);
+}
+
+.inspector {
+  --closed-transform: translateX(100%);
+  --closed-opacity: 0.72;
+}
+
+.settings-panel, #clear-dialog {
+  --closed-transform: translateY(var(--space-xs));
+}
+
+#clear-dialog::backdrop {
+  --closed-transform: none;
+}
+
+/* 让 display 和原生对话框的顶层状态保留到退场结束，关闭途中可直接反向打开。 */
+.inspector, .inspector-backdrop, .settings-panel, .settings-backdrop,
+#clear-dialog, #clear-dialog::backdrop {
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--dur-short);
+  transition-timing-function: var(--ease-slide);
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .inspector, .inspector-backdrop, .settings-panel, .settings-backdrop,
+  #clear-dialog[open], #clear-dialog[open]::backdrop {
+    opacity: var(--closed-opacity, 0);
+    transform: var(--closed-transform, none);
+  }
+}
+
+:is(.inspector, .inspector-backdrop, .settings-panel, .settings-backdrop)[hidden],
+#clear-dialog:not([open]), #clear-dialog:not([open])::backdrop {
+  opacity: var(--closed-opacity, 0);
+  transform: var(--closed-transform, none);
+  transition-duration: var(--dur-micro);
+  transition-timing-function: ease-in;
+  pointer-events: none;
+}
+
+/* 不支持 display 离散过渡时保留原有入场效果。 */
+@supports not (transition-behavior: allow-discrete) {
+  @keyframes panel-in {
+    from { opacity: var(--closed-opacity, 0); transform: var(--closed-transform, none); }
+  }
+  .inspector, .inspector-backdrop, .settings-panel, .settings-backdrop, #clear-dialog[open] {
+    animation: panel-in var(--dur-short) var(--ease-slide);
+  }
+}
+
+/* 锁定或认证失效时立即隐藏所有弹层。 */
+main:has(#log[hidden]) ~ [hidden] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

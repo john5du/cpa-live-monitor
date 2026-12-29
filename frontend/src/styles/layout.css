@@ -301,27 +301,18 @@ main:has(#auth:not([hidden])) h1 {
   transform: none;
 }
 
-.status-tab[aria-pressed="true"]:enabled {
-  background: var(--color-paper-key);
-  border-color: var(--color-rule-2);
-  color: var(--color-accent);
-  font-weight: 600;
-  box-shadow: var(--shadow-card);
+.status-segment:has([data-status="active"][aria-pressed="true"]) {
+  --tab-rule: var(--color-accent-rule);
 }
 
-.status-tab[data-status="active"][aria-pressed="true"] {
-  color: var(--color-accent);
-  border-color: var(--color-accent-rule);
+.status-segment:has([data-status="succeeded"][aria-pressed="true"]) {
+  --tab-ink: var(--color-success);
+  --tab-rule: var(--color-success-rule);
 }
 
-.status-tab[data-status="succeeded"][aria-pressed="true"] {
-  color: var(--color-success);
-  border-color: var(--color-success-rule);
-}
-
-.status-tab[data-status="failed"][aria-pressed="true"] {
-  color: var(--color-error);
-  border-color: var(--color-error-rule);
+.status-segment:has([data-status="failed"][aria-pressed="true"]) {
+  --tab-ink: var(--color-error);
+  --tab-rule: var(--color-error-rule);
 }
 
 .select-wrap {
@@ -365,12 +356,42 @@ main:has(#auth:not([hidden])) h1 {
   }
 }
 
-.status-more-wrap.is-active #status-more {
+.status-tab[aria-pressed="true"]:enabled, .status-more-wrap.is-active #status-more {
   background: var(--color-paper-key);
-  border-color: var(--color-rule-2);
-  color: var(--color-accent);
+  border-color: var(--tab-rule, var(--color-rule-2));
+  color: var(--tab-ink, var(--color-accent));
   font-weight: 600;
   box-shadow: var(--shadow-card);
+}
+
+/* 选中底色跟随实际按钮宽度滑动；不支持锚点定位时仍由按钮绘制。 */
+@supports (position-anchor: --selected-tab) and (left: anchor(left)) {
+  .status-segment {
+    position: relative;
+    isolation: isolate;
+  }
+  .status-tab[aria-pressed="true"]:enabled, .status-more-wrap.is-active #status-more {
+    anchor-name: --selected-tab;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .status-segment::after {
+    content: "";
+    position: absolute;
+    position-anchor: --selected-tab;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    z-index: -1;
+    pointer-events: none;
+    background: var(--color-paper-key);
+    border: var(--rule-hair) solid var(--tab-rule, var(--color-rule-2));
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+    transition:
+      left var(--dur-short) var(--ease-slide),
+      right var(--dur-short) var(--ease-slide),
+      border-color var(--dur-micro) var(--ease-out);
+  }
 }
 
 .select-arrow {
