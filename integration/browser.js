@@ -220,8 +220,13 @@ async page => {
     check(lookups === 2, '重新加入后应重新查询账号目录');
     mode = 'slow';
     await el('.status-tab[data-status="succeeded"]').click(); await wait(60);
-    await el('#status-more').selectOption('canceled'); await wait(850);
-    check(await el('tbody tr').count() === 1 && (await el('tbody').textContent()).includes('已取消'), '旧响应覆盖新筛选');
+    await el('#status-more').click();
+    check(await el('#status-more').getAttribute('aria-expanded') === 'true' &&
+      await el('#status-more-menu [role="menuitemradio"]').count() === 3, '更多状态菜单未展开');
+    await el('#status-more-menu [data-status="canceled"]').click(); await wait(850);
+    check(await el('#status-more').getAttribute('aria-expanded') === 'false' &&
+      (await el('#status-more').textContent()).includes('已取消') &&
+      await el('tbody tr').count() === 1 && (await el('tbody').textContent()).includes('已取消'), '旧响应覆盖新筛选');
     await el('#query').fill('unmatched'); await el('#empty').waitFor({timeout:3000});
     await el('#query').fill(''); await el('.status-tab[data-status="all"]').click();
     await el('tbody tr').first().waitFor({timeout:3000});

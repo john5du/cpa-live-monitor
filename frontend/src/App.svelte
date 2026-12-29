@@ -3,7 +3,6 @@
     app,
     pageLimit,
     statusTabs,
-    moreStatuses,
     setStatus,
     resetFilters,
     onQueryInput,
@@ -32,6 +31,7 @@
   import {time} from './lib/format.js';
   import {language, startLanguage, statusText, stopLanguage, t} from './lib/i18n.svelte.js';
   import LanguageMenu from './components/LanguageMenu.svelte';
+  import StatusMoreMenu from './components/StatusMoreMenu.svelte';
   import Row from './components/Row.svelte';
   import Detail from './components/Detail.svelte';
   import Settings from './components/Settings.svelte';
@@ -53,7 +53,6 @@
   let countText = $derived(snapshot ? t('recordCount', snapshot.total) : '');
   let pageText = $derived(snapshot ? `${1 + app.offset / pageLimit} / ${Math.max(1, Math.ceil(snapshot.total / pageLimit))}` : '');
   let detailPosition = $derived(hasNav ? `${navIdx + 1} / ${items.length}` : '');
-  let statusMoreValue = $derived(moreStatuses.has(app.currentStatus) ? app.currentStatus : '');
   let priceLabel = $derived(t(app.price.busy ? 'updating' : 'updatePrices'));
   let toggleLabel = $derived(t(app.paused ? 'resume' : 'pause'));
 
@@ -80,10 +79,6 @@
   function confirmClear() {
     app.clearError = '';
     clearDialog.showModal();
-  }
-
-  function onStatusMore(event) {
-    setStatus(event.currentTarget.value || 'all', true);
   }
 
   function onPageHide() {
@@ -203,15 +198,7 @@
           {#each statusTabs as tab}
             <button class="status-tab" type="button" data-status={tab} aria-pressed={String(app.currentStatus === tab)} onclick={() => setStatus(tab, true)}>{statusText(tab)}</button>
           {/each}
-          <div class={['select-wrap status-more-wrap', statusMoreValue !== '' && 'is-active']}>
-            <select id="status-more" aria-label={t('moreStatuses')} value={statusMoreValue} onchange={onStatusMore}>
-              <option value="">{t('more')}</option>
-              {#each moreStatuses as status}
-                <option value={status}>{statusText(status)}</option>
-              {/each}
-            </select>
-            <svg class="select-arrow" aria-hidden="true"><use href="#chevron-down" /></svg>
-          </div>
+          <StatusMoreMenu />
         </div>
         <button id="reset-filters" class="btn-ghost" type="button" disabled={!filtered} aria-label={t('resetFilters')} title={t('resetHint')} onclick={resetFilters}><svg aria-hidden="true"><use href="#reset" /></svg><span>{t('reset')}</span></button>
       </div>

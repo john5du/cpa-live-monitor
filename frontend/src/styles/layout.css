@@ -329,8 +329,9 @@ main:has(#auth:not([hidden])) h1 {
 }
 
 #status-more {
-  appearance: none;
-  -webkit-appearance: none;
+  position: relative;
+  justify-content: flex-start;
+  min-width: 76px;
   height: 100%;
   padding: 0 var(--space-lg) 0 var(--space-xs);
   border: var(--rule-hair) solid transparent;
@@ -344,12 +345,17 @@ main:has(#auth:not([hidden])) h1 {
   box-shadow: none;
 }
 
-#status-more::picker-icon {
-  display: none;
+#status-more:active:enabled {
+  transform: none;
+}
+
+.status-segment:has(.status-more-wrap.is-open),
+.status-more-wrap.is-open {
+  z-index: var(--z-dropdown);
 }
 
 @media (hover: hover) {
-  #status-more:hover {
+  #status-more:hover:enabled {
     background: var(--color-paper-2);
     border-color: transparent;
     color: var(--color-ink);
@@ -401,6 +407,11 @@ main:has(#auth:not([hidden])) h1 {
   height: 12px;
   color: var(--color-muted);
   pointer-events: none;
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.status-more-wrap.is-open .select-arrow {
+  transform: rotate(180deg);
 }
 
 .toolbar-sep {
@@ -475,12 +486,13 @@ main:has(#auth:not([hidden])) h1 {
   border-bottom-color: var(--color-success-rule);
 }
 
-/* 独立页面的语言菜单 */
+/* 下拉菜单：语言选择与更多请求状态共用浮层样式 */
 .language-menu {
   position: relative;
 }
 
-.language-options {
+.language-options,
+.status-more-options {
   position: absolute;
   top: calc(100% + var(--space-2xs));
   right: 0;
@@ -493,7 +505,8 @@ main:has(#auth:not([hidden])) h1 {
   box-shadow: var(--shadow-card);
 }
 
-.language-options button {
+.language-options button,
+.status-more-options button {
   width: 100%;
   justify-content: space-between;
   border: 0;
@@ -501,7 +514,8 @@ main:has(#auth:not([hidden])) h1 {
   font-size: var(--text-sm);
 }
 
-.language-options [aria-checked="true"] {
+.language-options [aria-checked="true"],
+.status-more-options [aria-checked="true"] {
   color: var(--color-accent);
   background: var(--color-accent-wash);
   font-weight: 600;
@@ -511,4 +525,8 @@ main:has(#auth:not([hidden])) h1 {
   margin-top: var(--space-2xs);
   color: var(--color-ink-2);
   font-size: var(--text-xs);
+}
+
+.status-more-options {
+  top: calc(100% + var(--space-xs));
 }
