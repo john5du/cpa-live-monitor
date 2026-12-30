@@ -41,3 +41,9 @@ export const speed = value => value == null ? emptyMark : value > 0 && value < 0
 export const accountName = info => info?.email || info?.note || info?.label;
 export const hitTone = rate => rate >= 0.8 ? 'high' : rate >= 0.5 ? 'mid' : 'low';
 export const lookup = (obj, key) => key && Object.hasOwn(obj, key) ? obj[key] : undefined;
+
+export const sessionPeerAccountLabel = (peer, accounts) =>
+  accountName(lookup(accounts, peer?.account)) || peer?.account || peer?.provider || '';
+
+// 与后端 CPA 适配的前缀口径一致，用于父会话筛选标签提示是否为推断值。
+export const looksInferredSessionLabel = id => typeof id === 'string' && /^(lcp:|ctx:|derived:|msg:)/i.test(id);

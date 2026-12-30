@@ -299,7 +299,104 @@ func TestCPAPrefixedModel(t *testing.T) {
 	}
 }
 
+func TestCPASessionTracking(t *testing.T) {
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeReply(w, reply, false)
+	}))
+	defer mock.Close()
+	l := start(t, mock.URL)
+	l.watch(t, "POST", viewerA, l.admin, 204)
+
+	sendWithSession := func(word, sessionHeader string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(context.Background(), "POST", l.url+chat,
+			strings.NewReader(strings.Replace(payload, "synthetic", word, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+l.client)
+		req.Header.Set("Content-Type", "application/json")
+		if sessionHeader != "" {
+			req.Header.Set("X-Session-ID", sessionHeader)
+		}
+		res, err := l.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatal("会话测试请求失败", res.StatusCode)
+		}
+	}
+	const rawSession = "synthetic-session-header-001"
+	sendWithSession("session-first", rawSession)
+	sendWithSession("session-second", rawSession)
+	sendWithSession("session-solo", "")
+
+	l.page(t, 3, 0)
+	code, listBody := l.get(management+"requests", l.admin)
+	if code != 200 || bytes.Contains(listBody, []byte(rawSession)) {
+		t.Fatal("列表不应包含原始会话 ID", code)
+	}
+	var p monitor.Page
+	if json.Unmarshal(listBody, &p) != nil || p.Total != 3 {
+		t.Fatal("列表行数异常")
+	}
+
+	byKey := map[string][]monitor.Detail{}
+	var solo *monitor.Detail
+	for _, row := range p.Items {
+		status, body := l.get(management+"detail?id="+row.ID, l.admin)
+		var d monitor.Detail
+		if status != 200 || json.Unmarshal(body, &d) != nil {
+			t.Fatal("读取会话详情失败", status)
+		}
+		if d.Session == nil {
+			continue
+		}
+		if d.Session.Inferred {
+			c := d
+			solo = &c
+			continue
+		}
+		byKey[d.Session.Key] = append(byKey[d.Session.Key], d)
+	}
+
+	var explicitKey string
+	for k, group := range byKey {
+		if len(group) != 2 {
+			continue
+		}
+		explicitKey = k
+		v := group[0].Session
+		if len(k) != 24 || v.Key != k || v.Total != 2 || len(v.Items) != 2 ||
+			v.Items[0].Seq != 1 || v.Items[1].Seq != 2 || v.Active != 0 {
+			t.Fatalf("显式会话视图异常: %+v", v)
+		}
+		if group[1].Session.ID != v.ID || group[1].Session.Inferred {
+			t.Fatal("同一显式会话的两条请求未归到同一标识")
+		}
+		var filtered monitor.Page
+		code, fb := l.get(management+"requests?session_key="+k, l.admin)
+		if code != 200 || json.Unmarshal(fb, &filtered) != nil || filtered.Total != 2 {
+			t.Fatalf("session_key 筛选结果异常: status=%d body=%s", code, fb)
+		}
+	}
+	if explicitKey == "" {
+		t.Fatal("带 X-Session-ID 的两条请求未形成显式会话分组")
+	}
+	if solo != nil && (solo.Session.Key == explicitKey || !solo.Session.Inferred) {
+		t.Fatalf("无会话头请求的推断标记异常: %+v", solo.Session)
+	}
+	if code, _ := l.get(management+"requests?session_key=invalid", l.admin); code != 400 {
+		t.Fatal("非法 session_key 未返回 400", code)
+	}
+	t.Log("已验证显式会话分组、推断标记、session_key 筛选与 URL 隐私")
+}
+
 func TestCPA(t *testing.T) {
+
 	var retry atomic.Int32
 	var large atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

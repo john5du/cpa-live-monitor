@@ -43,7 +43,7 @@ export default {
   more: 'More',
   statuses: {all: 'All', active: 'Active', succeeded: 'Success', failed: 'Failed', rejected: 'Rejected', canceled: 'Canceled', unknown: 'Unknown'},
   resetFilters: 'Reset filters',
-  resetHint: 'Clear search and status filters',
+  resetHint: 'Clear search, session and status filters',
   reset: 'Reset',
   pause: 'Pause',
   resume: 'Resume',
@@ -175,6 +175,37 @@ export default {
   usageEvent: (index, failed) => `Usage ${index} (${failed ? 'attempt failed' : 'reported'})`,
   requestEnded: status => `Request ended (${status})`,
   selectionNote: 'Selecting an account does not necessarily mean CPA sent a request upstream.',
+
+  // 会话追踪
+  sessionJump: 'Session',
+  sessionSection: 'Session',
+  sessionInferred: 'Inferred',
+  sessionInferredNotice: 'CPA inferred this ID. It may change after compaction or branching.',
+  sessionId: 'Session ID',
+  sessionParentLabel: 'Parent ID',
+  copySessionLabel: id => `Copy session ID ${id}`,
+  copyParentSessionLabel: id => `Copy parent session ID ${id}`,
+  copySessionHint: id => `${id} (click to copy)`,
+  sessionCopied: 'Session ID copied',
+  sessionCopyFailed: 'Copy failed. Copy the session ID manually.',
+  filterSessionShort: 'Filter',
+  filterSessionInList: 'Filter list by this session',
+  filterParentSession: 'Filter list by parent session',
+  clearFilterShort: 'Clear',
+  clearSessionFilter: 'Clear session filter',
+  sessionFilterLabel: 'Session',
+  sessionApplied: 'Filtered by this session',
+  parentSessionApplied: 'Filtered by parent session',
+  viewList: 'View list',
+  noSessionMatches: 'Clear the session filter or reset all filters.',
+  sessionWindowSummary: (total, active) => {
+    const count = `${number(total)} ${total === 1 ? 'request' : 'requests'}`;
+    return active > 0 ? `${count}, ${number(active)} active` : count;
+  },
+  sessionMultipleAccounts: count => `These requests span ${number(count)} accounts, which may reduce cache hits.`,
+  sessionCurrent: 'Current',
+  sessionTruncatedNote: (shown, total) => `Showing the latest ${number(shown)} of ${number(total)} requests retained since monitoring began.`,
+  sessionWindowNote: 'Retained requests from this monitoring period, in arrival order.',
 
   // 更新价格与计费别名
   updatePrices: 'Update prices',

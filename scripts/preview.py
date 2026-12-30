@@ -18,13 +18,23 @@ MIME = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
 }
-ASSETS = {
-    "open": ("index.html", MIME[".html"]),
-    "icon.svg": ("icon.svg", MIME[".svg"]),
-}
-for _file in sorted((ROOT / "assets").glob("*")):
-    if _file.suffix in MIME:
-        ASSETS[f"assets/{_file.name}"] = (f"assets/{_file.name}", MIME[_file.suffix])
+def resolve_asset(name):
+    """每次请求解析当前 dist 文件，前端重新构建换哈希文件名后无需重启预览服务。"""
+    if name == "open":
+        rel, mime = "index.html", MIME[".html"]
+    elif name == "icon.svg":
+        rel, mime = "icon.svg", MIME[".svg"]
+    elif name.startswith("assets/") and ".." not in name and "\\" not in name:
+        suffix = Path(name).suffix
+        if suffix not in MIME:
+            return None
+        rel, mime = name, MIME[suffix]
+    else:
+        return None
+    target = (ROOT / rel).resolve()
+    if not target.is_relative_to(ROOT.resolve()) or not target.is_file():
+        return None
+    return rel, mime
 MODEL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/+()\-]{0,95}$")
 CLOUD_MODELS = ["deepseek-chat", "deepseek-reasoner", "gpt-5.4", "gpt-5.3-codex", "claude-sonnet-4-6"]
 ALIASES = {"deepseek-v4.1-flash": "deepseek-chat"}
@@ -50,6 +60,12 @@ def deepseek_metrics(now):
     return result
 
 
+SESSION_CODEX_KEY = "a1b2c3d4e5f60718293a4b5c"
+SESSION_CODEX_ID = "codex:019c8a10-1111-4222-8333-444455556666"
+SESSION_LCP_KEY = "b2c3d4e5f60718293a4b5c6d"
+SESSION_LCP_ID = "lcp:v1:" + "9f2c41ab" * 8
+
+
 def build_rows():
     if CLEARED.is_set():
         return []
@@ -62,12 +78,14 @@ def build_rows():
             "service_tier": "priority",
             "protocol": "openai-response", "stream": True, "provider": "codex", "account": "demo-acct-0002",
             "client_ip": "192.0.2.10", "metrics": None,
+            "_session": (SESSION_CODEX_KEY, SESSION_CODEX_ID, False, "", ""),
         },
         {
             "id": "preview-deepseek", "started_ms": now - 52000, "completed_ms": now - 50200, "duration_ms": 1800,
             "status": "succeeded", "code": 200, "requested_model": "deepseek-v4.1-flash", "model": "deepseek-v4.1-flash",
             "effort": "max", "protocol": "openai-response", "stream": True, "provider": "workbuddy",
             "account": "demo-acct-0001", "client_ip": "192.0.2.10", "metrics": deepseek,
+            "_session": (SESSION_LCP_KEY, SESSION_LCP_ID, True, "", ""),
         },
         {
             "id": "preview-gpt", "started_ms": now - 42000, "completed_ms": now - 34000, "duration_ms": 8000,
@@ -81,6 +99,7 @@ def build_rows():
                 "cache_rate": 115783 / 116358, "ttft_ms": 5850, "latency_ms": 7940,
                 "cost_usd": {"input": 0.000092, "cache_read": 0.000092, "cache_write": 0, "output": 0.000112, "total": 0.000296, "cloud": True},
             },
+            "_session": (SESSION_CODEX_KEY, SESSION_CODEX_ID, False, "codex:019c8a10-0000-4222-8333-000000000000", "c3d4e5f60718293a4b5c6d7e"),
         },
         {
             "id": "preview-failed", "started_ms": now - 71000, "completed_ms": now - 70900, "duration_ms": 100,
@@ -91,17 +110,54 @@ def build_rows():
     ]
 
 
+def public_row(row):
+    return {k: v for k, v in row.items() if not k.startswith("_")}
+
+
+def session_view(rows, cur):
+    meta = cur.get("_session")
+    if not meta:
+        return None
+    key, sid, inferred, pid, pkey = meta
+    peers = sorted((r for r in rows if r.get("_session") and r["_session"][0] == key), key=lambda r: r["started_ms"])
+    sums = {}
+    for field in ("input", "output", "cache_read", "cache_write"):
+        vals = [r["metrics"][field] for r in peers if r.get("metrics") and r["metrics"].get(field) is not None]
+        sums[field] = sum(vals) if vals else None
+    costs = [r["metrics"]["cost_usd"]["total"] for r in peers if r.get("metrics") and r["metrics"].get("cost_usd")]
+    accounts = {r["account"] for r in peers if r.get("account")}
+    items = [{
+        "id": r["id"], "seq": i + 1, "started_ms": r["started_ms"], "duration_ms": r.get("duration_ms"),
+        "requested_model": r.get("requested_model", ""), "model": r.get("model", ""), "provider": r.get("provider", ""),
+        "account": r.get("account", ""), "status": r.get("status", ""), "code": r.get("code"),
+        "ttft_ms": r.get("metrics", {}).get("ttft_ms") if r.get("metrics") else None,
+        "cache_rate": r.get("metrics", {}).get("cache_rate") if r.get("metrics") else None,
+        "cost": r["metrics"]["cost_usd"]["total"] if r.get("metrics") and r["metrics"].get("cost_usd") else None,
+    } for i, r in enumerate(peers)]
+    return {
+        "key": key, "id": sid, "inferred": inferred or None, "parent_id": pid or None, "parent_key": pkey or None,
+        "total": len(peers), "active": sum(r["status"] == "active" for r in peers), "account_count": len(accounts),
+        **sums, "cost": sum(costs) if costs else None, "items": items,
+    }
+
+
 def page(query):
     status = query.get("status", ["all"])[0]
     term = query.get("q", [""])[0].strip().lower()
+    session_key = query.get("session_key", [""])[0]
+    if session_key and not re.fullmatch(r"[0-9a-f]{24}", session_key):
+        return None
     offset = max(0, int(query.get("offset", ["0"])[0] or 0))
     limit = max(1, min(100, int(query.get("limit", ["50"])[0] or 50)))
     rows = build_rows()
     active = sum(r["status"] == "active" for r in rows)
+    if session_key:
+        rows = [r for r in rows if r.get("_session") and r["_session"][0] == session_key]
     rows = [r for r in rows if status in ("", "all") or r["status"] == status]
     if term:
         rows = [r for r in rows if term in " ".join(str(r.get(k, "")) for k in ("requested_model", "model", "provider", "account", "client_ip")).lower()]
-    data = {"server_time_ms": int(time.time() * 1000), "active_count": active, "total": len(rows), "items": rows[offset:offset + limit]}
+    rows.sort(key=lambda r: (0 if r["status"] == "active" else 1, -r["started_ms"], r["id"]))
+    data = {"server_time_ms": int(time.time() * 1000), "active_count": active, "total": len(rows), "items": [public_row(r) for r in rows[offset:offset + limit]]}
     if query.get("accounts", [""])[0] == "1":
         data["accounts"] = {} if CLEARED.is_set() else ACCOUNTS
     return data
@@ -109,10 +165,10 @@ def page(query):
 
 def detail(query):
     ident = query.get("id", [""])[0]
-    for row in build_rows():
+    rows = build_rows()
+    for row in rows:
         if row["id"] != ident:
             continue
-        now = int(time.time() * 1000)
         attempts = []
         if row["status"] != "active":
             attempts.append({
@@ -120,7 +176,7 @@ def detail(query):
                 "provider": row.get("provider", ""), "served_model": row.get("requested_model", ""),
                 "reported_ms": row.get("completed_ms"), "usage": row.get("metrics"),
             })
-        return {**row, "attempts": attempts}
+        return {**public_row(row), "attempts": attempts, "session": session_view(rows, row)}
     return None
 
 
@@ -174,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         if url.path.startswith(RESOURCE):
             name = url.path[len(RESOURCE):]
-            asset = ASSETS.get(name)
+            asset = resolve_asset(name)
             if not asset:
                 self.send_error(404)
                 return
@@ -213,7 +269,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
             return
         if resource == "requests" and method == "GET":
-            self.send_json(200, page(query))
+            data = page(query)
+            if data is None:
+                self.send_error(400)
+            else:
+                self.send_json(200, data)
             return
         if resource == "requests" and method == "DELETE":
             if not re.fullmatch(r"[0-9a-f]{32}", query.get("viewer", [""])[0]):

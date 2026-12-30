@@ -50,6 +50,27 @@ async page => {
   }));
   let mode = '', requests = 0, lookups = 0, leaked = false, beats = 0, updates = 0, saves = 0, clears = 0;
   let pendingDetail;
+  const sessionRawId = 'ctx:v1:' + 'ab'.repeat(32);
+  const parentRawId = 'claude:11111111-2222-4333-8444-555555555555';
+  const sessionKeyHex = '0123456789abcdef01234567';
+  const sessBase = Date.now() - 20000;
+  const sessRow2 = {id:'sess-2', status:'active', requested_model:'sess-model-2', model:'sess-model-2', started_ms:sessBase+5000, account:unknown, provider:'codex'};
+  const sessRow1 = {id:'sess-1', status:'succeeded', code:200, requested_model:'sess-model-1', model:'sess-model-1', started_ms:sessBase+2000, duration_ms:2400, account:first, provider:'demo', metrics:usage};
+  const sessPlainRow = {id:'sess-plain', status:'succeeded', code:200, requested_model:'plain-model', model:'plain-model', started_ms:sessBase+1000, duration_ms:900, account:first};
+  const sessListAll = [sessRow2, sessRow1, sessPlainRow];
+  const makeSessionDetail = id => {
+    const base = id === 'sess-2' ? sessRow2 : id === 'sess-1' ? sessRow1 : sessPlainRow;
+    const items = [
+      {id:'sess-1', seq:1, started_ms:sessRow1.started_ms, duration_ms:2400, requested_model:'sess-model-1', model:'sess-model-1', provider:'demo', account:first, status:'succeeded', code:200, ttft_ms:800, cache_rate:0.9, cost:0.00945},
+      {id:'sess-2', seq:2, started_ms:sessRow2.started_ms, duration_ms:null, requested_model:'sess-model-2', model:'sess-model-2', provider:'codex', account:unknown, status:'active', code:null, ttft_ms:null, cache_rate:null, cost:null}
+    ];
+    const session = id === 'sess-plain' ? null : {
+      key:sessionKeyHex, id:sessionRawId, inferred:id === 'sess-2' || undefined,
+      parent_id:parentRawId, parent_key:'aaaaaaaaaaaaaaaaaaaaaaaa',
+      total:2, active:1, account_count:2, input:1000, output:200, cache_read:900, cache_write:0, cost:0.00945, items
+    };
+    return {...base, attempts:[], metrics:base.metrics || null, session};
+  };
   const viewers = new Set();
   check(await page.evaluate(() => localStorage.length + sessionStorage.length === 0), '请使用全新浏览器会话');
   await page.route('**/v0/management/plugins/live-monitor/**', async route => {
@@ -60,6 +81,7 @@ async page => {
     if (prices) updates++;
     else if (!watch) requests++;
     if (url.href.includes(auth) || decodeURIComponent(url.href).includes(email)) leaked = true;
+    if (mode === 'session-test' && /ctx:v1:|claude:11111111/.test(decodeURIComponent(url.href))) leaked = true;
     if (mode === 'network') return route.abort();
     if (mode === 'denied' || route.request().headers().authorization !== 'Bearer ' + auth) {
       return route.fulfill({status:401,body:'{}'});
@@ -79,6 +101,7 @@ async page => {
     }
     if (url.pathname.endsWith('/detail')) {
       if (mode === 'detail-error') return route.fulfill({status:500});
+      if (mode === 'session-test') return route.fulfill({json:makeSessionDetail(url.searchParams.get('id'))});
       if (pendingDetail) await pendingDetail;
       return route.fulfill({json:rows[0]});
     }
@@ -103,6 +126,14 @@ async page => {
       return route.fulfill({status:204});
     }
     const status = url.searchParams.get('status');
+    if (mode === 'session-test') {
+      const sk = url.searchParams.get('session_key');
+      if (sk && sk !== sessionKeyHex && sk !== 'aaaaaaaaaaaaaaaaaaaaaaaa') return route.fulfill({status:400});
+      if (sk === 'aaaaaaaaaaaaaaaaaaaaaaaa') await wait(350);
+      const baseItems = sk === sessionKeyHex ? [sessRow2, sessRow1] : sk ? [] : sessListAll;
+      const data = {server_time_ms:Date.now(), active_count:1, total:baseItems.length, items:baseItems, hosts:{}, accounts};
+      return route.fulfill({json:data});
+    }
     if (mode === 'slow' && status === 'succeeded') await wait(600);
     const items = rows.filter(r => (status === 'all' || r.status === status) && !url.searchParams.get('q'));
     if (mode === 'inject') items[0] = {...rows[0], requested_model:'<img src=x onerror=alert(1)>'};
@@ -263,6 +294,73 @@ async page => {
     check(timeline.includes('转发档位 Fast (priority)'), '重试时间线缺少转发档位');
     check(timeline.includes('生成速度 50 tok/s') && timeline.includes('缓存率 90.0%') && timeline.includes('预估成本 $0.00945'), '时间线未显示每次尝试的估算');
     check([first, '备用账号', last, email].every(v => timeline.includes(v)), '切换账号时未逐次展示账号');
+
+    // 会话追踪：定位、复制完整 ID、多账号提示、同会话切换、内部键筛选与 URL 隐私。
+    check(!await el('.session-jump, .session-section').count(), '没有会话的请求不应显示跳转入口或会话区块');
+    await page.keyboard.press('Escape');
+    await el('#inspector').waitFor({state:'hidden', timeout:3000});
+    mode = 'session-test';
+    await el('#reload').click();
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 3, null, {timeout:3000});
+    await el('tbody tr').first().click();
+    await el('.session-section').waitFor({timeout:3000});
+    await el('.session-jump').click();
+    check(await focused('#session-title') && await el('#session-title').evaluate(n =>
+      n.getBoundingClientRect().bottom <= document.getElementById('detail').getBoundingClientRect().bottom), '会话入口未定位到会话标题');
+    check(await el('#inspector').evaluate(n => getComputedStyle(n).position === 'fixed') &&
+      await el('.session-inferred-tag').textContent() === '推断' &&
+      (await el('.session-parent-line').innerText()).includes('父会话') &&
+      (await el('.session-note.warn').innerText()).includes('2 个账号'), '会话区块未显示推断标记、父会话或账号数');
+    check(await el('.session-peer').count() === 2 && await el('.session-peer').nth(1).isDisabled() &&
+      (await el('.session-stats').innerText()).includes('1,000'), '会话汇总指标或同会话列表异常');
+    const elapsed = el('.session-peer[aria-current] .peer-duration');
+    const elapsedBefore = await elapsed.innerText();
+    await page.clock.fastForward(1000);
+    check((await elapsed.innerText()) !== elapsedBefore, '同会话中进行中的请求未计时');
+    const originalSize = page.viewportSize();
+    await page.setViewportSize({width:320, height:700});
+    check(await el('#detail').evaluate(n => n.scrollWidth === n.clientWidth) &&
+      await el('.session-id-copy .session-id').evaluate((n,id) => n.textContent === id &&
+        n.firstElementChild.scrollWidth > n.firstElementChild.clientWidth && n.lastChild.textContent === id.slice(-6), sessionRawId),
+      '窄屏长 ID 应保留末六位且不引起横向滚动');
+    await el('.session-id-copy').click();
+    check(await page.evaluate(() => navigator.clipboard.readText()) === sessionRawId, '点击会话 ID 未复制完整值');
+    await el('.session-parent-copy').click();
+    check(await page.evaluate(() => navigator.clipboard.readText()) === parentRawId, '点击父会话 ID 未复制完整值');
+    if (originalSize) await page.setViewportSize(originalSize);
+    await el('.session-peer').nth(0).click();
+    await el('#detail .detail-model-name').filter({hasText:'sess-model-1'}).waitFor({timeout:3000});
+    check(await el('.session-peer').nth(0).isDisabled() && await focused('#detail'), '点击同会话请求未切换详情或未保持抽屉内焦点');
+    check(!(await el('.session-inferred-tag').count()), '显式会话不应显示推断标记');
+    await el('.session-toggle-btn').click();
+    await el('#session-filter-bar').waitFor({timeout:3000});
+    await el('tbody tr').first().waitFor({timeout:3000});
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 2, null, {timeout:3000});
+    check((await el('#session-filter-bar').innerText()).includes('ctx:v1:') && await el('.session-toggle-btn').getAttribute('aria-pressed') === 'true',
+      '会话筛选提示条或按钮状态异常');
+    await page.keyboard.press('Escape');
+    await el('#inspector').waitFor({state:'hidden', timeout:3000});
+    check(await el('#session-filter-bar').isVisible(), '关闭抽屉后不应丢失会话筛选');
+    await el('#clear-session-filter').click();
+    await el('#session-filter-bar').waitFor({state:'detached', timeout:3000});
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 3, null, {timeout:3000});
+    // 暂停时立刻返回列表，仍需完成刚刚发起的父会话筛选。
+    await el('#toggle').click();
+    await el('tbody tr').first().click();
+    await el('.session-parent-line .session-filter-btn').click();
+    await el('.session-applied button').click();
+    await el('#inspector').waitFor({state:'hidden', timeout:3000});
+    await el('#empty').filter({hasText:'清除会话筛选'}).waitFor({timeout:3000});
+    check(await el('#session-filter-bar .session-id').textContent() === parentRawId &&
+      await el('#toggle').getAttribute('aria-pressed') === 'true', '返回列表后未保留父会话筛选与暂停状态');
+    await el('#empty-reset').click();
+    await el('#session-filter-bar').waitFor({state:'detached', timeout:3000});
+    await el('#toggle').click();
+    check(!leaked, '会话 ID 或凭据泄露到了管理请求 URL');
+    mode = '';
+    await el('#reload').click();
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 2, null, {timeout:3000});
+
     mode = 'denied';
     await el('#key').waitFor({timeout:4000});
     check(await el('tbody tr').count() === 0 && await el('#detail').textContent() === '', '鉴权失败未清空');

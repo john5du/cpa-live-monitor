@@ -7,6 +7,7 @@
     resetFilters,
     onQueryInput,
     clearQuery,
+    clearSessionFilter,
     clearRecords,
     toggleActiveFilter,
     openDetail,
@@ -34,6 +35,7 @@
   import StatusMoreMenu from './components/StatusMoreMenu.svelte';
   import Row from './components/Row.svelte';
   import Detail from './components/Detail.svelte';
+  import SessionId from './components/SessionId.svelte';
   import Settings from './components/Settings.svelte';
   import ModelIconSprite from './components/ModelIconSprite.svelte';
 
@@ -44,7 +46,7 @@
   let items = $derived(snapshot?.items ?? []);
   let navIdx = $derived(app.selected ? items.findIndex(r => r.id === app.selected) : -1);
   let hasNav = $derived(navIdx >= 0 && items.length > 0);
-  let filtered = $derived(app.currentStatus !== 'all' || app.query.trim().length > 0);
+  let filtered = $derived(app.currentStatus !== 'all' || app.query.trim().length > 0 || !!app.sessionFilter);
   let emptyVisible = $derived(!!snapshot && snapshot.total === 0);
   let themeLabel = $derived(t(theme.icon === 'sun' ? 'lightTheme' : 'darkTheme'));
   let freshLabel = $derived(t(app.paused ? 'paused' : 'lastRefresh'));
@@ -74,6 +76,12 @@
   function onClearQuery() {
     clearQuery();
     queryEl?.focus();
+  }
+
+  function onClearSession(event) {
+    clearSessionFilter();
+    // 键盘操作时归还焦点，触屏清除时避免唤起软键盘。
+    if (event.detail === 0) queryEl?.focus({preventScroll: true});
   }
 
   function confirmClear() {
@@ -106,6 +114,8 @@
 <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 4h18l-7 8v6l-4 2v-8Z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></symbol>
   <symbol id="price-tag" viewBox="0 0 24 24"><path d="M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1.2"/></symbol>
   <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
@@ -213,6 +223,16 @@
     <div id="price-status" class={['banner', app.price.success && 'success']} role="status" hidden={!app.price.message}>{t(app.price.message, app.price.models)}</div>
     <div id="storage-warning" class="banner" role="status" hidden={!app.storageWarning}>{t('storageWarning')}</div>
     <div id="warning" class="banner" role="status" hidden={!app.warning}><svg aria-hidden="true"><use href="#alert" /></svg><span>{t(app.warning, snapshot?.dropped)}</span></div>
+    {#if app.sessionFilter}
+      <div id="session-filter-bar" class="session-filter-bar">
+        <span class="session-filter-kind"><svg aria-hidden="true"><use href="#filter" /></svg>{t('sessionFilterLabel')}</span>
+        <SessionId value={app.sessionFilter.label} />
+        {#if app.sessionFilter.inferred}<span class="session-inferred-tag" title={t('sessionInferredNotice')}>{t('sessionInferred')}</span>{/if}
+        <button id="clear-session-filter" class="btn-ghost" type="button" aria-label={t('clearSessionFilter')} title={t('clearSessionFilter')} onclick={onClearSession}>
+          <svg aria-hidden="true"><use href="#close" /></svg>{t('clearFilterShort')}
+        </button>
+      </div>
+    {/if}
     <div class="workspace">
       <div class="log-pane">
         <div class="scroll">
@@ -241,7 +261,7 @@
             <span class="empty-icon" aria-hidden="true"><svg><use href="#pulse" /></svg></span>
             <div class="empty-copy">
               <strong>{t(filtered ? 'noMatches' : 'noRequests')}</strong>
-              <span>{t(filtered ? 'tryFilters' : app.paused ? 'pausedHint' : 'waiting')}</span>
+              <span>{t(app.sessionFilter ? 'noSessionMatches' : filtered ? 'tryFilters' : app.paused ? 'pausedHint' : 'waiting')}</span>
             </div>
             <button id="empty-reset" class="btn-secondary" type="button" hidden={!filtered} onclick={resetFilters}>{t('resetFilters')}</button>
           </div>

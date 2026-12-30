@@ -8,6 +8,7 @@
   import Duration from './Duration.svelte';
   import KvRow from './KvRow.svelte';
   import ModelIcon from './ModelIcon.svelte';
+  import SessionSection from './SessionSection.svelte';
 
   let {detail, accounts, hosts, loading} = $props();
   let d = $derived(detail);
@@ -20,6 +21,12 @@
   let hostName = $derived(d.client_ip ? lookup(hosts, d.client_ip) : '');
 
   const tierName = tier => tier === 'priority' ? 'Fast (priority)' : tier;
+
+  function jumpToSession() {
+    const title = document.getElementById('session-title');
+    title?.focus({preventScroll: true});
+    title?.scrollIntoView({block: 'start'});
+  }
 
   let routeRows = $derived.by(() => {
     const rows = [];
@@ -128,6 +135,11 @@
   <div class="summary">
     <StatusPill item={d} codePrefix="HTTP " />
     <span class="detail-time mono">{time(d.started_ms)}</span>
+    {#if d.session && !loading}
+      <button type="button" class="btn-ghost session-jump" onclick={jumpToSession} aria-controls="session-title">
+        {t('sessionJump')}<svg aria-hidden="true"><use href="#chevron-down" /></svg>
+      </button>
+    {/if}
   </div>
   <div class="detail-model">
     <div class="detail-model-title">
@@ -279,4 +291,5 @@
     </div>
     <p class="timeline-foot">{t('selectionNote')}</p>
   </section>
+  <SessionSection session={d.session} currentId={d.id} {accounts} />
 {/if}

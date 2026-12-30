@@ -106,6 +106,9 @@ type lifecycle struct {
 		ClientIP         string `json:"client_ip"`
 		ResolvedClientIP string `json:"resolved_client_ip"`
 		RemoteAddr       string `json:"remote_addr"`
+		Session          string `json:"canonical_session_id"`
+		ParentSession    string `json:"parent_session_id"`
+		LCPSession       string `json:"lcp_affinity_session_id"`
 	}
 }
 
@@ -161,7 +164,9 @@ func observe(s *monitor.Store, c *wire.Call, prices *pricing) {
 	}
 	r := monitor.Request{ID: v.RequestID, Trace: v.TraceID, Requested: cmp.Or(v.RequestedModel, v.Model),
 		Protocol: v.SourceFormat, Stream: v.Stream, Effort: v.Metadata.Effort, ServiceTier: v.Metadata.ServiceTier,
-		ClientIP: extractClientIP(v.Headers, v.Metadata.ClientIP, v.Metadata.ResolvedClientIP, v.Metadata.RemoteAddr)}
+		Session: v.Metadata.Session, ParentSession: v.Metadata.ParentSession,
+		SessionInferred: inferredSession(v.Metadata.Session, v.Metadata.LCPSession),
+		ClientIP:        extractClientIP(v.Headers, v.Metadata.ClientIP, v.Metadata.ResolvedClientIP, v.Metadata.RemoteAddr)}
 	switch c.Method() {
 	case pluginabi.MethodRequestInterceptBefore:
 		s.Before(r)

@@ -530,3 +530,36 @@ main:has(#auth:not([hidden])) h1 {
 .status-more-options {
   top: calc(100% + var(--space-xs));
 }
+
+/* 会话筛选独占工具栏下方一行，长 ID 不挤走清除按钮。 */
+.session-filter-bar,
+.session-filter-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex: none;
+}
+
+.session-filter-bar {
+  padding: var(--space-2xs) var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-accent-rule);
+  background: var(--color-accent-wash);
+  font-size: var(--text-xs);
+}
+
+.session-filter-kind {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+#clear-session-filter {
+  flex: none;
+  margin-left: auto;
+  height: var(--control-height-sm);
+}
+
+@media (max-width: 960px) {
+  .session-filter-bar {
+    padding-inline: var(--space-sm);
+  }
+}

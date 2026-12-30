@@ -25,8 +25,9 @@ const (
 
 type Request struct {
 	ID, Trace, Requested, Protocol, Effort, ClientIP string
+	Session, ParentSession                           string
 	ServiceTier                                      string
-	Stream                                           bool
+	Stream, SessionInferred                          bool
 }
 
 type Selection struct{ ID, Model, Account string }
@@ -87,6 +88,9 @@ type Attempt struct {
 type entry struct {
 	id, trace, requested, protocol, status, effort, clientIP string
 	serviceTier                                              string
+	session, sessionKey, parentSession, parentKey            string
+	sessionInferred                                          bool
+	order                                                    uint64
 	stream, incomplete, truncated, timedOut                  bool
 	created, start                                           time.Time
 	code, end, duration                                      *int64
@@ -121,6 +125,7 @@ type Store struct {
 	retired      map[string]bool
 	retiredIDs   []string
 	next         int
+	order        uint64
 	dropped      uint64
 }
 
@@ -326,6 +331,7 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 		if e.clientIP == "" {
 			e.clientIP = ClientIP(r.ClientIP)
 		}
+		s.setSession(e, r)
 		if e.trace == "" && r.Trace != "" {
 			e.trace = s.key("trace", r.Trace)
 			s.registerTrace(e, e.trace)
@@ -352,15 +358,35 @@ func (s *Store) get(r Request, now time.Time, create bool) *entry {
 		s.dropped++
 		return nil
 	}
+	s.order++
 	e := &entry{
 		id: id, trace: s.key("trace", r.Trace), requested: label(r.Requested), protocol: label(r.Protocol),
 		stream: r.Stream, created: now, start: now, status: "active", effort: effort(r.Effort),
-		serviceTier: serviceTier(r.ServiceTier), clientIP: ClientIP(r.ClientIP),
+		serviceTier: serviceTier(r.ServiceTier), clientIP: ClientIP(r.ClientIP), order: s.order,
 	}
+	s.setSession(e, r)
 	s.registerTrace(e, e.trace)
 	s.rows[id] = e
 	e.active = s.active.PushBack(e)
 	return e
+}
+
+// setSession 只写入一次有效会话标识，后续重试或终态回调不覆盖已归类的会话。
+func (s *Store) setSession(e *entry, r Request) {
+	if e.sessionKey != "" {
+		return
+	}
+	clean := sessionText(r.Session)
+	if clean == "" {
+		return
+	}
+	e.session = clean
+	e.sessionKey = s.key("session", clean)
+	e.sessionInferred = r.SessionInferred
+	if p := sessionText(r.ParentSession); p != "" && p != clean {
+		e.parentSession = p
+		e.parentKey = s.key("session", p)
+	}
 }
 
 func (s *Store) Before(r Request) {
@@ -760,7 +786,7 @@ func (s *Store) recordUsage(a *Attempt, u Usage, now time.Time, inferred bool) {
 	}
 }
 
-func ptr(v int64) *int64 { return &v }
+func ptr[T any](v T) *T { return &v }
 
 func count(v int64) *int64 {
 	if v < 0 {

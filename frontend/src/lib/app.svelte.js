@@ -26,6 +26,7 @@ export const app = $state({
   hosts: {},
   query: '',
   currentStatus: 'all',
+  sessionFilter: null,
   offset: 0,
   paused: false,
   clearing: false,
@@ -79,7 +80,25 @@ export function setStatus(value, triggerPoll = true) {
 
 export function resetFilters() {
   app.query = '';
+  app.sessionFilter = null;
   setStatus('all', false);
+  schedule(true);
+}
+
+// 会话筛选只传本轮 Store 生成的 24 位十六进制内部键，不把原始会话 ID 放进 URL。
+export function setSessionFilter(filter) {
+  if (!filter || typeof filter.key !== 'string' || !/^[0-9a-f]{24}$/.test(filter.key)) return;
+  app.sessionFilter = {key: filter.key, label: String(filter.label || ''), inferred: !!filter.inferred};
+  app.offset = 0;
+  resetListScroll = true;
+  schedule(true);
+}
+
+export function clearSessionFilter() {
+  if (!app.sessionFilter) return;
+  app.sessionFilter = null;
+  app.offset = 0;
+  resetListScroll = true;
   schedule(true);
 }
 
@@ -131,12 +150,13 @@ export async function closeInspector(keepPoll = true) {
     app.detail = null;
     return;
   }
-  schedule();
+  // 刚应用或清除筛选就关闭抽屉时，暂停状态下也要完成这次列表刷新。
+  schedule(resetListScroll);
   // 先归还焦点，再等退场结束清空内容。快速重开时保留新的详情。
   const closingDetail = app.detail;
   await nextTick();
   if (app.inspectorOpen || !app.snapshot) return;
-  const target = row?.isConnected ? row : document.getElementById('query');
+  const target = row?.isConnected ? row : document.getElementById('clear-session-filter') || document.getElementById('query');
   target?.focus({preventScroll: true});
   const panel = document.getElementById('inspector');
   await Promise.allSettled(panel.getAnimations().map(animation => animation.finished));
@@ -495,6 +515,7 @@ function clearPage(message = '') {
   app.forgetFailed = false;
   app.keyInput = '';
   app.query = '';
+  app.sessionFilter = null;
   setStatus('all', false);
   setPaused(false);
 }
@@ -608,6 +629,7 @@ async function poll(heartbeat) {
       if (version !== generation || heartbeat || unsafeSearch) return;
     }
     const params = {viewer, status: app.currentStatus, q: search, offset: app.offset, limit: pageLimit};
+    if (app.sessionFilter?.key) params.session_key = app.sessionFilter.key;
     if (app.selected) params.detail = app.selected;
     const age = performance.now() - accountsAt;
     const missing = app.snapshot?.items.some(r => r.account && !Object.hasOwn(app.accounts, r.account));
@@ -642,6 +664,8 @@ async function poll(heartbeat) {
     }
     if (error === 410 && !joining && !readingDetail && app.snapshot) {
       resetDirectory();
+      // 重新加入监听会换用新记录库（HMAC 盐不同），旧的会话内部键不再匹配。
+      app.sessionFilter = null;
       viewer = '';
       timer = setTimeout(poll, 0, heartbeat);
       return;

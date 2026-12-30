@@ -311,6 +311,20 @@
   padding-inline: var(--space-2xs);
 }
 
+/* 英文状态、流式标记和 HTTP 码较长，给时间与会话入口留出空间。 */
+@media (max-width: 375px) {
+  :lang(en) .detail-hero .summary:has(.session-jump) .status-pill:has(.status-stream + .status-code) {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    row-gap: var(--space-3xs);
+  }
+  :lang(en) .detail-hero .summary:has(.session-jump) .status-stream + .status-code {
+    grid-column: 2 / -1;
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
 /* ── CPA 悬浮按钮避让（iframe 嵌入模式） ── */
 @media (width > 768px) {
   .embedded main > header {

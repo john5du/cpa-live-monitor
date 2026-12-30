@@ -55,6 +55,19 @@ func routes() registrationRoutes {
 }
 
 // 页面 ID 只标识一次连接，不替代管理鉴权。解码为定长值，避免保留宿主借出的字符串。
+// sessionKeyParam 只接受 Store.key 生成的 24 位小写十六进制内部键，原始会话 ID 不进入 URL。
+func sessionKeyParam(v string) bool {
+	if len(v) != 24 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func viewerID(q url.Values) ([16]byte, bool) {
 	var id [16]byte
 	raw := q.Get("viewer")
@@ -195,6 +208,11 @@ func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.
 			res.StatusCode = 400
 			return res
 		}
+		sessionKey := q.Get("session_key")
+		if sessionKey != "" && !sessionKeyParam(sessionKey) {
+			res.StatusCode = 400
+			return res
+		}
 		// 不带页面 ID 的管理查询只读，不会启动或延长监听。
 		var s *monitor.Store
 		if q.Has("viewer") {
@@ -214,7 +232,7 @@ func serve(w *monitor.Watchers, prices *pricing, hosts *hostResolver, host wire.
 		}
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		page := s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), Offset: offset, Limit: limit})
+		page := s.List(monitor.Query{Search: q.Get("q"), Status: q.Get("status"), SessionKey: sessionKey, Offset: offset, Limit: limit})
 		data = page
 		if q.Has("viewer") {
 			resp := pageResponse{
